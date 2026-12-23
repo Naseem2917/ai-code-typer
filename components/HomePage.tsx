@@ -1,152 +1,224 @@
 import React, { useContext, useEffect } from 'react';
+import { ArrowRight, FileCode2, Keyboard, BarChart3, ArrowUpRight } from 'lucide-react';
 import { Button } from './ui/Button';
-import { Card } from './ui/Card';
+import { Keycap } from './ui/Keycap';
+import { HomePreview } from './HomePreview';
 import { AppContext } from '../context/AppContext';
-import { Language, SnippetLength, SnippetLevel, PracticeMode } from '../types';
+import { SUPPORTED_LANGUAGES } from '../constants';
 
 interface HomePageProps {
   onStartPractice: () => void;
 }
 
-const FeatureCard: React.FC<{ title: string; description: string; icon: string }> = ({ title, description, icon }) => (
-  <Card className="p-6 text-center hover:scale-105 transition-transform duration-300">
-    <div className="text-5xl mb-4">{icon}</div>
-    <h3 className="text-xl font-semibold mb-2 bg-gradient-to-r from-indigo-600 via-purple-600 to-pink-600 dark:from-indigo-400 dark:via-purple-400 dark:to-pink-400 bg-clip-text text-transparent">{title}</h3>
-    <p className="text-slate-600 dark:text-slate-400">{description}</p>
-  </Card>
-);
+const FEATURES = [
+  {
+    icon: FileCode2,
+    title: 'Real syntax, not prose',
+    description:
+      'Generate fresh snippets with Gemini or paste and upload your own multi-file project queue with indentation preserved.',
+  },
+  {
+    icon: Keyboard,
+    title: 'Keystroke diagnostics',
+    description:
+      'Track per-key error rates, configure consecutive-error blocking, and drill weak symbols with targeted practice sessions.',
+  },
+  {
+    icon: BarChart3,
+    title: 'Local-first analytics',
+    description:
+      'Review WPM trends, accuracy goals, and session history offline in your browser, or sign in to sync via Firestore.',
+  },
+];
 
-const HomePage: React.FC<HomePageProps> = ({ onStartPractice }) => {
+const HomePage: React.FC<HomePageProps> = () => {
   const context = useContext(AppContext);
-  if (!context) throw new Error("AppContext not found");
+  if (!context) throw new Error('AppContext not found');
 
   const {
-    startCustomSession,
-    fetchNewSnippet,
     isSetupModalOpen,
     openSetupModal,
-    closeSetupModal,
+    navigateTo,
+    setSelectedLanguage,
+    selectedLanguage,
   } = context;
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (isSetupModalOpen || (e.target as HTMLElement).closest('input, textarea, select, button')) return;
-
       if (
-        e.key === 'Enter' ||
-        e.key === ' ' ||
-        (e.key === 'Enter' && e.ctrlKey)
+        isSetupModalOpen ||
+        (e.target as HTMLElement).closest('input, textarea, select, button, a')
       ) {
+        return;
+      }
+      if (e.key === 'Enter' || (e.key === 'Enter' && e.ctrlKey)) {
         e.preventDefault();
         openSetupModal();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-    };
+    return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isSetupModalOpen, openSetupModal]);
 
-  const handleStartSetup = (length: SnippetLength | null, level: SnippetLevel | null, customCode: string | null, mode?: PracticeMode) => {
-    closeSetupModal();
-    if (customCode) {
-      startCustomSession(customCode, mode);
-    } else if (length && level) {
-      fetchNewSnippet({ length, level, mode });
-    }
-    onStartPractice();
+  const handleLaunchLanguage = (languageId: string) => {
+    const lang = SUPPORTED_LANGUAGES.find((l) => l.id === languageId);
+    if (lang) setSelectedLanguage(lang);
+    openSetupModal();
   };
 
   return (
-    <>
-      <div className="h-full overflow-y-auto custom-scrollbar">
-        {/* Hero Section */}
-        <div className="relative min-h-[70vh] flex items-center justify-center px-4 py-12">
-          {/* Decorative gradient orbs */}
-          <div className="absolute top-20 left-10 w-72 h-72 bg-gradient-to-r from-indigo-400 to-purple-400 rounded-full blur-3xl opacity-20 animate-pulse" />
-          <div className="absolute bottom-20 right-10 w-96 h-96 bg-gradient-to-r from-purple-400 to-pink-400 rounded-full blur-3xl opacity-20 animate-pulse" style={{ animationDelay: '1s' }} />
-
-          <div className="relative z-10 text-center max-w-5xl mx-auto">
-            {/* Badge */}
-            <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full glass mb-8 animate-fade-in-up">
-              <span className="text-2xl">✨</span>
-              <span className="text-sm font-medium bg-gradient-to-r from-indigo-600 via-purple-600 to-pink-600 dark:from-indigo-400 dark:via-purple-400 dark:to-pink-400 bg-clip-text text-transparent">
-                AI-Powered Typing Practice
-              </span>
-            </div>
-
-            {/* Main Heading */}
-            <h1 className="text-5xl sm:text-6xl md:text-7xl lg:text-8xl font-extrabold tracking-tight mb-6 leading-tight">
-              <span className="text-slate-900 dark:text-white">
-                Sharpen Your
-              </span>
-              <br />
-              <span className="text-transparent bg-clip-text bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 animate-fade-in-up">
-                Coding Speed
-              </span>
+    <div className="w-full">
+      {/* Asymmetric Split Hero */}
+      <section className="max-w-[1360px] mx-auto px-4 sm:px-6 pt-10 pb-14 sm:pt-14 sm:pb-20 lg:pt-20 lg:pb-24">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
+          {/* Left Copy Column */}
+          <div className="lg:col-span-5 space-y-6 animate-fade-in-up">
+            <h1 className="text-[36px] sm:text-[44px] lg:text-[52px] font-semibold leading-[1.08] tracking-[-0.025em] text-[var(--text-primary)]">
+              Build muscle memory for real code
             </h1>
 
-            {/* Subtitle */}
-            <p className="max-w-2xl mx-auto text-lg md:text-xl text-slate-600 dark:text-slate-300 mb-10 animate-fade-in-up" style={{ animationDelay: '0.2s' }}>
-              Practice typing real code snippets generated by AI. Boost your accuracy, increase your WPM, and master your favorite programming language's syntax.
+            <p className="text-[15.5px] sm:text-[17px] leading-[1.6] text-[var(--text-secondary)] max-w-[46ch]">
+              A focused typing studio for developers. Practice authentic syntax across 16 languages with live WPM feedback, error blocking, and per-key diagnostics.
             </p>
 
-            {/* CTA Button */}
-            <div className="animate-fade-in-up" style={{ animationDelay: '0.3s' }}>
+            <div className="flex flex-wrap items-center gap-3 pt-1">
+              <Button size="lg" onClick={openSetupModal} className="group">
+                Start practicing
+                <ArrowRight
+                  className="w-4 h-4 transition-transform duration-150 group-hover:translate-x-0.5"
+                  strokeWidth={2}
+                />
+              </Button>
               <Button
+                variant="outline"
                 size="lg"
-                onClick={openSetupModal}
-                className="text-lg px-8 py-4 group"
+                onClick={() => navigateTo('dashboard')}
               >
-                Start Practicing Now
-                <svg className="w-5 h-5 ml-2 group-hover:translate-x-1 transition-transform" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 7l5 5m0 0l-5 5m5-5H6" />
-                </svg>
+                View dashboard
               </Button>
             </div>
 
-            {/* Stats */}
-            <div className="mt-16 flex items-center justify-center gap-8 md:gap-16 animate-fade-in" style={{ animationDelay: '0.5s' }}>
-              {[
-                { value: '10+', label: 'Languages' },
-                { value: 'AI', label: 'Generated' },
-                { value: '∞', label: 'Practice' },
-              ].map((stat, i) => (
-                <div key={i} className="text-center">
-                  <div className="text-2xl md:text-3xl font-bold bg-gradient-to-r from-indigo-600 via-purple-600 to-pink-600 dark:from-indigo-400 dark:via-purple-400 dark:to-pink-400 bg-clip-text text-transparent">
-                    {stat.value}
-                  </div>
-                  <div className="text-sm text-slate-500 dark:text-slate-400">
-                    {stat.label}
-                  </div>
-                </div>
-              ))}
+            <div className="pt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[13px] text-[var(--text-muted)]">
+              <span>16 languages</span>
+              <span className="hidden sm:inline text-[var(--border-strong)]" aria-hidden="true">/</span>
+              <span>4 practice modes</span>
+              <span className="hidden sm:inline text-[var(--border-strong)]" aria-hidden="true">/</span>
+              <span className="hidden sm:inline-flex items-center gap-1.5">
+                Quick start <Keycap>Enter</Keycap>
+              </span>
+              <span className="sm:hidden">AI or custom snippets</span>
             </div>
           </div>
-        </div>
 
-        {/* Features Section */}
-        <div className="max-w-6xl mx-auto px-4 py-20">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-            <FeatureCard
-              title="AI-Powered Snippets"
-              description="Endless, unique practice sessions with code generated by Google's Gemini."
-              icon="🧠"
-            />
-            <FeatureCard
-              title="Real-time Feedback"
-              description="Instantly track your Words Per Minute (WPM) and typing accuracy as you go."
-              icon="📊"
-            />
-            <FeatureCard
-              title="Syntax Focused"
-              description="Get comfortable with language-specific syntax, not just random words."
-              icon="💻"
-            />
+          {/* Right Interactive Preview Column */}
+          <div className="lg:col-span-7 min-w-0 animate-fade-in-up">
+            <HomePreview onLaunchLanguage={handleLaunchLanguage} />
           </div>
         </div>
-      </div>
-    </>
+      </section>
+
+      {/* Hairline Feature Grid */}
+      <section className="border-t border-[var(--border-hairline)] bg-[var(--bg-surface)]">
+        <div className="max-w-[1360px] mx-auto px-4 sm:px-6 py-14 sm:py-16">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-8 md:gap-10">
+            {FEATURES.map((feature) => {
+              const Icon = feature.icon;
+              return (
+                <div key={feature.title} className="flex flex-col gap-3">
+                  <div className="w-9 h-9 rounded-control bg-[var(--bg-subtle)] border border-[var(--border-hairline)] flex items-center justify-center text-[var(--text-primary)]">
+                    <Icon className="w-[18px] h-[18px]" strokeWidth={1.65} />
+                  </div>
+                  <h2 className="text-[16px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]">
+                    {feature.title}
+                  </h2>
+                  <p className="text-[14px] leading-[1.6] text-[var(--text-secondary)]">
+                    {feature.description}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      {/* Supported Languages Picker */}
+      <section className="border-t border-[var(--border-hairline)]">
+        <div className="max-w-[1360px] mx-auto px-4 sm:px-6 py-14 sm:py-16">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-7">
+            <div>
+              <h2 className="text-[20px] sm:text-[22px] font-semibold tracking-[-0.015em] text-[var(--text-primary)]">
+                Supported languages
+              </h2>
+              <p className="text-[14px] text-[var(--text-secondary)] mt-1">
+                Select any language to open practice setup with syntax highlighting configured.
+              </p>
+            </div>
+            <span className="font-mono text-[12px] text-[var(--text-muted)] tabular-nums">
+              {SUPPORTED_LANGUAGES.length} languages
+            </span>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5">
+            {SUPPORTED_LANGUAGES.map((lang) => {
+              const isSelected = selectedLanguage.id === lang.id;
+              return (
+                <button
+                  key={lang.id}
+                  type="button"
+                  onClick={() => handleLaunchLanguage(lang.id)}
+                  className={`h-11 px-3 rounded-control font-mono text-[12.5px] font-medium border text-left flex items-center justify-between btn-press ${
+                    isSelected
+                      ? 'bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--text-primary)]'
+                      : 'bg-[var(--bg-surface)] border-[var(--border-hairline)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <span className="truncate">{lang.name}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      {/* Minimal Footer */}
+      <footer className="border-t border-[var(--border-hairline)] bg-[var(--bg-surface)]">
+        <div className="max-w-[1360px] mx-auto px-4 sm:px-6 py-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-[13px] text-[var(--text-muted)]">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+            <span className="font-semibold text-[var(--text-primary)]">AI Code Typer</span>
+            <button
+              type="button"
+              onClick={openSetupModal}
+              className="hover:text-[var(--text-primary)] transition-colors"
+            >
+              Practice
+            </button>
+            <button
+              type="button"
+              onClick={() => navigateTo('dashboard')}
+              className="hover:text-[var(--text-primary)] transition-colors"
+            >
+              Dashboard
+            </button>
+            <button
+              type="button"
+              onClick={() => navigateTo('history')}
+              className="hover:text-[var(--text-primary)] transition-colors"
+            >
+              History
+            </button>
+          </div>
+          <a
+            href="https://github.com/Naseem2917/ai-code-typer"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 hover:text-[var(--text-primary)] transition-colors"
+          >
+            <span>GitHub</span>
+            <ArrowUpRight className="w-3.5 h-3.5" strokeWidth={1.75} />
+          </a>
+        </div>
+      </footer>
+    </div>
   );
 };
 

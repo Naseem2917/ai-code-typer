@@ -1,13 +1,13 @@
 import React, { forwardRef } from 'react';
 
-interface CardProps extends React.HTMLAttributes<HTMLDivElement> { }
+interface CardProps extends React.HTMLAttributes<HTMLDivElement> {}
 
 export const Card = forwardRef<HTMLDivElement, CardProps>(
   ({ children, className = '', ...props }, ref) => {
     return (
       <div
         ref={ref}
-        className={`glass-card rounded-xl ${className}`}
+        className={`surface-card rounded-card ${className}`}
         {...props}
       >
         {children}
@@ -15,3 +15,5 @@ export const Card = forwardRef<HTMLDivElement, CardProps>(
     );
   }
 );
+
+Card.displayName = 'Card';

@@ -25,24 +25,47 @@ export const recalculateDerivedStats = (history: PracticeStats[]): { keyErrorSta
 };
 
 /**
- * Updates and returns the total practice time for the current day.
+ * Returns a local calendar date key in YYYY-MM-DD format (avoids UTC drift).
+ */
+export const getLocalDateKey = (date: Date = new Date()): string => {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
+
+/**
+ * Safely writes to localStorage without crashing on QuotaExceededError.
+ */
+export const safeSetStorageItem = (key: string, value: string): boolean => {
+  try {
+    localStorage.setItem(key, value);
+    return true;
+  } catch (error) {
+    console.warn(`Failed to write localStorage key "${key}":`, error);
+    return false;
+  }
+};
+
+/**
+ * Updates and returns the total practice time for the current local day.
  * Resets the timer if the day has changed.
  * @param sessionDuration The duration of the just-completed session in seconds.
  * @returns The total practice duration for today in seconds.
  */
 export const updateDailyPracticeTime = (sessionDuration: number): number => {
-  const today = new Date().toISOString().split('T')[0]; // YYYY-MM-DD format
+  const today = getLocalDateKey();
   const storedDate = localStorage.getItem('dailyPracticeDate');
   let dailyTime = Number(localStorage.getItem('dailyPracticeTime') || '0');
 
   if (storedDate !== today) {
     // It's a new day, reset the time and set the new date
     dailyTime = 0;
-    localStorage.setItem('dailyPracticeDate', today);
+    safeSetStorageItem('dailyPracticeDate', today);
   }
 
   dailyTime += sessionDuration;
-  localStorage.setItem('dailyPracticeTime', String(dailyTime));
+  safeSetStorageItem('dailyPracticeTime', String(dailyTime));
 
   return dailyTime;
 };
@@ -72,7 +95,10 @@ export const exportAllData = (overrides?: Record<string, any>) => {
     'fontSize',
     'showKeyboard',
     'showHandGuide',
+    'showVirtualHands',
+    'handAnimationEnabled',
     'practiceMode',
+    'appSettings',
   ];
 
   // 2. Collect all data into a single object.

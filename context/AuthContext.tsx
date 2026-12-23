@@ -50,11 +50,7 @@ const getLocalPreferences = (): UserPreferences => {
         snippetLength: (localStorage.getItem('snippetLength') as SnippetLength) || 'medium',
         snippetLevel: (localStorage.getItem('snippetLevel') as SnippetLevel) || 'medium',
         blockOnErrorThreshold: Number(localStorage.getItem('blockOnErrorThreshold')) || 2,
-        fontSize: (localStorage.getItem('fontSize') as FontSize) || 'md', // Note: App uses 'medium' but type might be 'md'? Check types.ts if error. Using 'medium' as safe guess based on AppContext.
-        // Update: AppContext uses 'medium' 'small' etc? Let's verify type.
-        // Actually line 59 says "as FontSize) || 'md'". Let's stick to 'medium' if that's what AppContext uses.
-        // AppContext: useState<FontSize>('medium').
-        // So 'medium' is the correct default value string.
+        fontSize: (localStorage.getItem('fontSize') as FontSize) || 'md',
         showKeyboard: localStorage.getItem('showKeyboard') ? localStorage.getItem('showKeyboard') === 'true' : (window.innerWidth >= 768), // Default: On for laptop, Off for mobile
         showHandGuide: localStorage.getItem('showHandGuide') !== 'false', // Default true
         wpmGoal: Number(localStorage.getItem('wpmGoal')) || 20,
@@ -105,19 +101,20 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
             let historyToSave = cloudHistory;
             let needsHistoryUpdate = false;
 
+            const getSessionKey = (s: PracticeStats) =>
+                s.id ? `id:${s.id}` : `ts:${s.timestamp}`;
+
             if (localHistory.length > 0) {
-                // Filter out duplicates
-                const existingIds = new Set(cloudHistory.map((s: any) => s.id));
-                const newSessions = localHistory.filter(s => !existingIds.has(s.id));
+                // Filter out duplicates safely even when legacy sessions lack an id
+                const existingKeys = new Set(cloudHistory.map(getSessionKey));
+                const newSessions = localHistory.filter(s => !existingKeys.has(getSessionKey(s)));
 
                 if (newSessions.length > 0) {
-                    historyToSave = [...cloudHistory, ...newSessions];
+                    historyToSave = [...cloudHistory, ...newSessions]
+                        .sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0))
+                        .slice(-100);
                     needsHistoryUpdate = true;
                 }
-                // Cleanup local storage
-                localStorage.removeItem('practiceHistory');
-                localStorage.removeItem('keyErrorStats');
-                localStorage.removeItem('keyAttemptStats');
             }
 
             // --- SAVE TO FIRESTORE (History Only) ---
@@ -131,9 +128,15 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
                     // Create new user (History only)
                     await setDoc(userDocRef, {
                         history: historyToSave,
-                        // No preferences saved to cloud
                     });
                 }
+            }
+
+            // Only clear local guest history AFTER cloud write has succeeded
+            if (localHistory.length > 0) {
+                localStorage.removeItem('practiceHistory');
+                localStorage.removeItem('keyErrorStats');
+                localStorage.removeItem('keyAttemptStats');
             }
 
             setSyncStatus('synced');

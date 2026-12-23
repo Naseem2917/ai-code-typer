@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect, forwardRef, useImperativeHandle } from 'react';
-import { ChevronDownIcon } from '../icons/ChevronDownIcon';
+import { ChevronDown, Check } from 'lucide-react';
 
 interface SelectOption {
   value: string;
@@ -18,39 +18,38 @@ export interface SelectRef {
   getTriggerElement: () => HTMLButtonElement | null;
 }
 
-export const Select = forwardRef<SelectRef, SelectProps>(({ options, className = '', value, onChange, disabled = false, ...props }, ref) => {
-  const [isOpen, setIsOpen] = useState(false);
-  const [highlightedIndex, setHighlightedIndex] = useState(Math.max(0, options.findIndex(o => o.value === value)));
+export const Select = forwardRef<SelectRef, SelectProps>(
+  ({ options, className = '', value, onChange, disabled = false }, ref) => {
+    const [isOpen, setIsOpen] = useState(false);
+    const [highlightedIndex, setHighlightedIndex] = useState(
+      Math.max(0, options.findIndex((o) => o.value === value))
+    );
+    const [openUpwards, setOpenUpwards] = useState(false);
 
-  const containerRef = useRef<HTMLDivElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
+    const containerRef = useRef<HTMLDivElement>(null);
+    const triggerRef = useRef<HTMLButtonElement>(null);
+    const selectedOption = options.find((o) => o.value === value);
 
-  const selectedOption = options.find(o => o.value === value);
+    useEffect(() => {
+      setHighlightedIndex(Math.max(0, options.findIndex((o) => o.value === value)));
+    }, [value, options]);
 
-  useEffect(() => {
-    setHighlightedIndex(Math.max(0, options.findIndex(o => o.value === value)));
-  }, [value, options]);
-
-  useEffect(() => {
-    if (isOpen) {
+    useEffect(() => {
+      if (!isOpen) return;
       const handleKeyDown = (e: KeyboardEvent) => {
         switch (e.key) {
           case 'Escape':
             setIsOpen(false);
             triggerRef.current?.focus();
             break;
-          case 'ArrowUp': {
+          case 'ArrowUp':
             e.preventDefault();
-            const newIndex = (highlightedIndex - 1 + options.length) % options.length;
-            setHighlightedIndex(newIndex)
+            setHighlightedIndex((prev) => (prev - 1 + options.length) % options.length);
             break;
-          }
-          case 'ArrowDown': {
+          case 'ArrowDown':
             e.preventDefault();
-            const newIndex = (highlightedIndex + 1) % options.length;
-            setHighlightedIndex(newIndex);
+            setHighlightedIndex((prev) => (prev + 1) % options.length);
             break;
-          }
           case 'Enter':
           case ' ':
             e.preventDefault();
@@ -75,102 +74,103 @@ export const Select = forwardRef<SelectRef, SelectProps>(({ options, className =
         document.removeEventListener('keydown', handleKeyDown);
         document.removeEventListener('mousedown', handleClickOutside);
       };
-    }
-  }, [isOpen, highlightedIndex, options, onChange]);
+    }, [isOpen, highlightedIndex, options, onChange]);
 
-  useImperativeHandle(ref, () => ({
-    focus: () => triggerRef.current?.focus(),
-    toggle: () => {
-      if (disabled) return;
-      setIsOpen(prev => !prev);
-      if (!isOpen) {
-        setHighlightedIndex(Math.max(0, options.findIndex(o => o.value === value)));
+    useImperativeHandle(ref, () => ({
+      focus: () => triggerRef.current?.focus(),
+      toggle: () => {
+        if (disabled) return;
+        setIsOpen((prev) => !prev);
+      },
+      getTriggerElement: () => triggerRef.current,
+    }));
+
+    useEffect(() => {
+      if (isOpen) {
+        const listElement = containerRef.current?.querySelector('ul');
+        const highlightedElement = listElement?.children[highlightedIndex] as HTMLElement;
+        highlightedElement?.scrollIntoView({ block: 'nearest' });
       }
-    },
-    getTriggerElement: () => triggerRef.current,
-  }));
+    }, [highlightedIndex, isOpen]);
 
-  useEffect(() => {
-    if (isOpen) {
-      const listElement = containerRef.current?.querySelector('ul');
-      const highlightedElement = listElement?.children[highlightedIndex] as HTMLElement;
-      if (highlightedElement) {
-        highlightedElement.scrollIntoView({ block: 'nearest' });
+    useEffect(() => {
+      if (isOpen && triggerRef.current) {
+        const rect = triggerRef.current.getBoundingClientRect();
+        setOpenUpwards(window.innerHeight - rect.bottom < 220);
       }
-    }
-  }, [highlightedIndex, isOpen]);
+    }, [isOpen]);
 
-  const [openUpwards, setOpenUpwards] = useState(false);
-
-  useEffect(() => {
-    if (isOpen && triggerRef.current) {
-      const rect = triggerRef.current.getBoundingClientRect();
-      const spaceBelow = window.innerHeight - rect.bottom;
-      // If space below is less than 200px (approx max height), open upwards
-      setOpenUpwards(spaceBelow < 220);
-    }
-  }, [isOpen]);
-
-  return (
-    <div ref={containerRef} className={`relative ${className}`}>
-      <button
-        ref={triggerRef}
-        type="button"
-        disabled={disabled}
-        onClick={() => !disabled && setIsOpen(!isOpen)}
-        onKeyDown={(e) => {
-          if (!disabled && !isOpen && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
-            e.preventDefault();
-            e.stopPropagation();
-            const currentIndex = options.findIndex(o => o.value === value);
-            const direction = e.key === 'ArrowRight' ? 1 : -1;
-            let newIndex;
-            if (currentIndex !== -1) {
-              newIndex = (currentIndex + direction + options.length) % options.length;
-            } else {
-              newIndex = 0;
+    return (
+      <div ref={containerRef} className={`relative ${className}`}>
+        <button
+          ref={triggerRef}
+          type="button"
+          disabled={disabled}
+          onClick={() => !disabled && setIsOpen(!isOpen)}
+          onKeyDown={(e) => {
+            if (!disabled && !isOpen && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
+              e.preventDefault();
+              e.stopPropagation();
+              const currentIndex = options.findIndex((o) => o.value === value);
+              const direction = e.key === 'ArrowRight' ? 1 : -1;
+              const newIndex =
+                currentIndex !== -1 ? (currentIndex + direction + options.length) % options.length : 0;
+              onChange(options[newIndex].value);
             }
-            onChange(options[newIndex].value);
-          }
-        }}
-        className="w-full flex items-center justify-between px-3 py-2 text-slate-900 dark:text-slate-100 bg-slate-200 dark:bg-slate-700/50 border border-transparent rounded-md focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-        aria-haspopup="listbox"
-        aria-expanded={isOpen}
-      >
-        <span>{selectedOption?.label || 'Select...'}</span>
-        <ChevronDownIcon className={`w-5 h-5 text-slate-500 dark:text-slate-400 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
-      </button>
-
-      {isOpen && (
-        <ul
-          className={`absolute z-[100] w-full bg-white dark:bg-slate-800 shadow-xl max-h-60 rounded-md py-1 text-base ring-1 ring-black ring-opacity-5 overflow-auto focus:outline-none sm:text-sm border border-slate-200 dark:border-slate-700 ${openUpwards ? 'bottom-full mb-1' : 'mt-1'
-            }`}
-          tabIndex={-1}
-          role="listbox"
+          }}
+          className="w-full h-9 flex items-center justify-between px-3 text-[13.5px] text-[var(--text-primary)] bg-[var(--bg-subtle)] border border-[var(--border-strong)] hover:border-[var(--text-muted)] rounded-control btn-press disabled:opacity-50 disabled:cursor-not-allowed"
+          aria-haspopup="listbox"
+          aria-expanded={isOpen}
         >
-          {options.map((option, index) => (
-            <li
-              key={option.value}
-              className={`cursor-pointer select-none relative py-2 pl-3 pr-9 transition-colors ${highlightedIndex === index
-                ? 'text-white bg-primary-600'
-                : 'text-gray-900 dark:text-gray-100 hover:bg-slate-100 dark:hover:bg-slate-700'
-                }`}
-              onClick={() => {
-                onChange(option.value);
-                setIsOpen(false);
-                triggerRef.current?.focus();
-              }}
-              onMouseEnter={() => setHighlightedIndex(index)}
-              role="option"
-              aria-selected={value === option.value}
-            >
-              <span className={`block truncate ${value === option.value ? 'font-semibold' : 'font-normal'}`}>
-                {option.label}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-});
+          <span className="truncate font-medium">{selectedOption?.label || 'Select...'}</span>
+          <ChevronDown
+            className={`w-4 h-4 text-[var(--text-muted)] shrink-0 ml-2 transition-transform duration-150 ${
+              isOpen ? 'rotate-180' : ''
+            }`}
+            strokeWidth={1.75}
+          />
+        </button>
+
+        {isOpen && (
+          <ul
+            className={`absolute z-[120] w-full bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-popover max-h-60 rounded-control py-1 text-[13.5px] overflow-auto ${
+              openUpwards ? 'bottom-full mb-1.5' : 'mt-1.5'
+            }`}
+            tabIndex={-1}
+            role="listbox"
+          >
+            {options.map((option, index) => {
+              const isSelected = value === option.value;
+              const isHighlighted = highlightedIndex === index;
+              return (
+                <li
+                  key={option.value}
+                  className={`cursor-pointer select-none flex items-center justify-between px-3 py-2 btn-press ${
+                    isHighlighted
+                      ? 'bg-[var(--accent-soft)] text-[var(--text-primary)]'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                  onClick={() => {
+                    onChange(option.value);
+                    setIsOpen(false);
+                    triggerRef.current?.focus();
+                  }}
+                  onMouseEnter={() => setHighlightedIndex(index)}
+                  role="option"
+                  aria-selected={isSelected}
+                >
+                  <span className={`truncate ${isSelected ? 'font-semibold text-[var(--text-primary)]' : 'font-normal'}`}>
+                    {option.label}
+                  </span>
+                  {isSelected && <Check className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" strokeWidth={2} />}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+    );
+  }
+);
+
+Select.displayName = 'Select';

@@ -5,6 +5,7 @@ import { Button } from './ui/Button';
 import { SegmentedControl } from './ui/SegmentedControl';
 import { Select } from './ui/Select';
 import { UploadIcon } from './icons/UploadIcon';
+import { Wand2, Upload } from 'lucide-react';
 import { SnippetLength, SnippetLevel, Language, PracticeMode, ContentType } from '../types';
 import { SUPPORTED_LANGUAGES } from '../constants';
 import { useAccessKey } from '../hooks/useAccessKey';
@@ -23,14 +24,14 @@ const lengthOptions: { label: string, value: SnippetLength }[] = [
 ];
 
 const levelOptions: { label: string, value: SnippetLevel }[] = [
-  { label: 'Easy', value: 'easy' },
-  { label: 'Medium', value: 'medium' },
-  { label: 'Hard', value: 'hard' },
+  { label: 'Basic', value: 'easy' },
+  { label: 'Standard', value: 'medium' },
+  { label: 'Complex', value: 'hard' },
 ];
 
 const tabOptions = [
-  { label: 'Generate with AI', value: 'generate' },
-  { label: 'Upload Text', value: 'upload' },
+  { label: 'AI generate', value: 'generate' },
+  { label: 'Paste or upload', value: 'upload' },
 ];
 
 const modeOptions = [
@@ -65,6 +66,7 @@ export const PracticeSetupModal: React.FC<PracticeSetupModalProps> = ({ isOpen, 
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const pasteTextAreaRef = useRef<HTMLTextAreaElement>(null);
+  const skipNextUploadAutoFocusRef = useRef(false);
 
   // Refs for focus management
   const tabsRef = useRef<HTMLDivElement>(null);
@@ -90,10 +92,15 @@ export const PracticeSetupModal: React.FC<PracticeSetupModalProps> = ({ isOpen, 
     }
   }, [isOpen, snippetLength, snippetLevel, practiceMode, generalContentTypes]);
 
-  // Auto-focus on paste textarea when tab changes
+  // Auto-focus on paste textarea when tab opens/changes via click (not arrow nav)
   useEffect(() => {
     if (isOpen && setupTab === 'upload') {
-      setTimeout(() => pasteTextAreaRef.current?.focus(), 50);
+      if (skipNextUploadAutoFocusRef.current) {
+        skipNextUploadAutoFocusRef.current = false;
+        return;
+      }
+      const t = window.setTimeout(() => pasteTextAreaRef.current?.focus(), 50);
+      return () => clearTimeout(t);
     }
   }, [isOpen, setupTab]);
 
@@ -215,25 +222,73 @@ export const PracticeSetupModal: React.FC<PracticeSetupModalProps> = ({ isOpen, 
         return;
       }
 
-      // Stop Arrow navigation if in text input/textarea to allow cursor movement
-      if (isTextInput && (e.key.startsWith('Arrow'))) return;
+      // Stop Arrow navigation if in text input/textarea to allow normal cursor movement.
+      // Users exit the textarea with Shift+Tab (up) or Tab (down).
+      if (isTextInput && e.key.startsWith('Arrow')) return;
+
+      const focusActiveChild = (container: HTMLElement | null, selector: string) => {
+        if (!container) return;
+        const targetEl =
+          (container.querySelector(selector) as HTMLElement | null) ||
+          (container.querySelector('button:not([disabled])') as HTMLElement | null);
+        targetEl?.focus();
+      };
 
       if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
         const current = document.activeElement;
-        const primaryBtn = setupTab === 'generate' ? generateBtnRef.current : useCodeRef.current;
-        if (current === primaryBtn || current === backRef.current) {
+        const direction = e.key === 'ArrowRight' ? 1 : -1;
+
+        // Source tabs (AI generate / Paste or upload)
+        if (tabsRef.current?.contains(current)) {
           e.preventDefault();
-          if (current === primaryBtn) backRef.current?.focus();
-          else primaryBtn?.focus();
+          const nextTab: 'generate' | 'upload' = setupTab === 'generate' ? 'upload' : 'generate';
+          if (nextTab === 'upload') {
+            skipNextUploadAutoFocusRef.current = true;
+          }
+          setSetupTab(nextTab);
+          requestAnimationFrame(() => {
+            const buttons = tabsRef.current?.querySelectorAll('button') as NodeListOf<HTMLButtonElement> | undefined;
+            if (buttons) {
+              const idx = nextTab === 'generate' ? 0 : 1;
+              buttons[idx]?.focus();
+            }
+          });
           return;
         }
 
+        // Mode choice (Code / General typing)
+        if (modeRef.current?.contains(current)) {
+          e.preventDefault();
+          const nextMode: PracticeMode = selectedMode === 'code' ? 'general' : 'code';
+          setSelectedMode(nextMode);
+          requestAnimationFrame(() => {
+            const buttons = modeRef.current?.querySelectorAll('button') as NodeListOf<HTMLButtonElement> | undefined;
+            if (buttons) {
+              const idx = nextMode === 'code' ? 0 : 1;
+              buttons[idx]?.focus();
+            }
+          });
+          return;
+        }
+
+        // Footer action buttons (Cancel / Start practice or Use this text)
+        const primaryBtn = setupTab === 'generate' ? generateBtnRef.current : useCodeRef.current;
+        if (current === primaryBtn || current === backRef.current) {
+          e.preventDefault();
+          if (current === primaryBtn) {
+            backRef.current?.focus();
+          } else if (primaryBtn && !primaryBtn.disabled) {
+            primaryBtn.focus();
+          }
+          return;
+        }
+
+        // Include content type chips (General typing mode)
         if (contentRef.current?.contains(current)) {
           e.preventDefault();
           const buttons = Array.from(contentRef.current.querySelectorAll('button')) as HTMLButtonElement[];
           const idx = buttons.indexOf(current as HTMLButtonElement);
           if (idx !== -1) {
-            const direction = e.key === 'ArrowRight' ? 1 : -1;
             const nextIdx = (idx + direction + buttons.length) % buttons.length;
             buttons[nextIdx]?.focus();
           }
@@ -248,29 +303,32 @@ export const PracticeSetupModal: React.FC<PracticeSetupModalProps> = ({ isOpen, 
       }
 
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-        const order: { ref: React.RefObject<HTMLElement>, type: 'segmented' | 'select' | 'input' | 'button' | 'container' }[] = [];
+        const order: {
+          ref: React.RefObject<any>;
+          type: 'segmented' | 'tablist' | 'mode' | 'select' | 'input' | 'button' | 'container';
+        }[] = [];
 
-        order.push({ ref: tabsRef as any, type: 'segmented' });
-        order.push({ ref: modeRef as any, type: 'segmented' });
+        order.push({ ref: tabsRef, type: 'tablist' });
+        order.push({ ref: modeRef, type: 'mode' });
 
         if (setupTab === 'generate') {
           if (selectedMode === 'code') {
-            order.push({ ref: languageRef as any, type: 'select' });
+            order.push({ ref: languageRef, type: 'select' });
           }
-          order.push({ ref: lengthRef as any, type: 'segmented' });
+          order.push({ ref: lengthRef, type: 'segmented' });
           if (selectedMode === 'code') {
-            order.push({ ref: levelRef as any, type: 'segmented' });
+            order.push({ ref: levelRef, type: 'segmented' });
           } else {
-            order.push({ ref: contentRef as any, type: 'container' });
+            order.push({ ref: contentRef, type: 'container' });
           }
-          order.push({ ref: actionButtonsRef as any, type: 'container' });
+          order.push({ ref: actionButtonsRef, type: 'container' });
         } else {
           if (selectedMode === 'code') {
-            order.push({ ref: languageRef as any, type: 'select' });
+            order.push({ ref: languageRef, type: 'select' });
           }
-          order.push({ ref: pasteTextAreaRef as any, type: 'input' });
-          order.push({ ref: selectFileRef as any, type: 'button' });
-          order.push({ ref: actionButtonsRef as any, type: 'container' });
+          order.push({ ref: pasteTextAreaRef, type: 'input' });
+          order.push({ ref: selectFileRef, type: 'button' });
+          order.push({ ref: actionButtonsRef, type: 'container' });
         }
 
         const currentElement = document.activeElement;
@@ -278,7 +336,12 @@ export const PracticeSetupModal: React.FC<PracticeSetupModalProps> = ({ isOpen, 
           if (item.type === 'select') {
             return item.ref.current?.getTriggerElement?.() === currentElement;
           }
-          if (item.type === 'container' || item.type === 'segmented') {
+          if (
+            item.type === 'container' ||
+            item.type === 'segmented' ||
+            item.type === 'tablist' ||
+            item.type === 'mode'
+          ) {
             return item.ref.current?.contains(currentElement);
           }
           return item.ref.current === currentElement;
@@ -292,13 +355,20 @@ export const PracticeSetupModal: React.FC<PracticeSetupModalProps> = ({ isOpen, 
 
           if (nextItem.type === 'select') {
             nextItem.ref.current?.focus();
+          } else if (nextItem.type === 'tablist') {
+            focusActiveChild(nextItem.ref.current, 'button[aria-selected="true"]');
+          } else if (nextItem.type === 'mode') {
+            focusActiveChild(nextItem.ref.current, 'button[aria-pressed="true"]');
           } else if (nextItem.type === 'container') {
             if (nextItem.ref === actionButtonsRef) {
               const primaryBtn = setupTab === 'generate' ? generateBtnRef.current : useCodeRef.current;
-              primaryBtn?.focus();
+              if (primaryBtn && !primaryBtn.disabled) {
+                primaryBtn.focus();
+              } else {
+                backRef.current?.focus();
+              }
             } else if (nextItem.ref === contentRef) {
-              const firstBtn = nextItem.ref.current?.querySelector('button');
-              firstBtn?.focus();
+              focusActiveChild(nextItem.ref.current, 'button');
             } else {
               const firstInput = nextItem.ref.current?.querySelector('input');
               firstInput?.focus();
@@ -320,19 +390,11 @@ export const PracticeSetupModal: React.FC<PracticeSetupModalProps> = ({ isOpen, 
           case 's': if (setupTab === 'generate') setSelectedLength('short'); break;
           case 'm': if (setupTab === 'generate') setSelectedLength('medium'); break;
           case 'l': if (setupTab === 'generate') setSelectedLength('long'); break;
-          case 'i': if (setupTab === 'generate' && selectedMode === 'code') setSelectedLevel('medium'); break;
-          case 'h':
-            if (setupTab === 'generate') {
-              if (selectedMode === 'code') setSelectedLevel('hard');
-              else toggleContentType('characters');
-            }
-            break;
-          case 'y':
-            if (setupTab === 'generate') {
-              if (selectedMode === 'code') setSelectedLevel('easy');
-              else toggleContentType('symbols');
-            }
-            break;
+          case 'b': if (setupTab === 'generate' && selectedMode === 'code') setSelectedLevel('easy'); break;
+          case 't': if (setupTab === 'generate' && selectedMode === 'code') setSelectedLevel('medium'); break;
+          case 'p': if (setupTab === 'generate' && selectedMode === 'code') setSelectedLevel('hard'); break;
+          case 'h': if (setupTab === 'generate' && selectedMode === 'general') toggleContentType('characters'); break;
+          case 'y': if (setupTab === 'generate' && selectedMode === 'general') toggleContentType('symbols'); break;
           case 'n': if (setupTab === 'generate' && selectedMode === 'general') toggleContentType('numbers'); break;
         }
       }
@@ -348,145 +410,208 @@ export const PracticeSetupModal: React.FC<PracticeSetupModalProps> = ({ isOpen, 
     setSelectedLanguage(lang);
   };
 
-  return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Practice Setup" size="md">
-      <div className="space-y-6 mt-2">
-        <SegmentedControl
-          ref={tabsRef}
-          options={tabOptions}
-          selectedValue={setupTab}
-          onSelect={(value) => {
-            setSetupTab(value as 'generate' | 'upload');
-            tabsRef.current?.focus();
-          }}
-          accessKeyChars={['A', 'U']}
-        />
+  // Ensure a valid language is always selected (prevents "Select..." fallback bug)
+  const validGenerateLangId = generateLanguages.some(l => l.id === selectedLanguage.id)
+    ? selectedLanguage.id
+    : generateLanguages[0].id;
+  const validUploadLangId = uploadLanguages.some(l => l.id === selectedLanguage.id)
+    ? selectedLanguage.id
+    : uploadLanguages[0].id;
 
-        <div className="space-y-2">
-          <label className="text-sm font-medium text-slate-700 dark:text-slate-300">Mode</label>
-          <SegmentedControl
-            ref={modeRef}
-            options={modeOptions}
-            selectedValue={selectedMode}
-            onSelect={(value) => {
-              setSelectedMode(value as PracticeMode);
-              modeRef.current?.focus();
-            }}
-            accessKeyChars={['C', 'G']}
-          />
+  const lengthHints: Record<SnippetLength, string> = {
+    short: '~7 lines',
+    medium: '~17 lines',
+    long: '~27 lines',
+  };
+
+  return (
+    <Modal isOpen={isOpen} onClose={onClose} title="Start practice" maxWidthClass="max-w-md">
+      <div className="space-y-3.5">
+        {/* Source Tabs — Full-width icon tab bar fused cleanly to modal top divider */}
+        <div
+          ref={tabsRef}
+          role="tablist"
+          className="-mx-5 -mt-4 mb-1 grid grid-cols-2 border-b border-[var(--border-hairline)] bg-[var(--bg-subtle)]"
+        >
+          {[
+            { label: 'AI generate', value: 'generate' as const, icon: Wand2, key: 'A' },
+            { label: 'Paste or upload', value: 'upload' as const, icon: Upload, key: 'U' },
+          ].map((tab) => {
+            const active = setupTab === tab.value;
+            const Icon = tab.icon;
+            return (
+              <button
+                key={tab.value}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={(e) => {
+                  setSetupTab(tab.value);
+                  e.currentTarget.focus();
+                }}
+                className={`relative h-11 flex items-center justify-center gap-2 text-[13.5px] font-medium whitespace-nowrap btn-press cursor-pointer border-b-2 -mb-px focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--focus-ring)] ${
+                  active
+                    ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] border-[var(--accent)] font-semibold'
+                    : 'bg-transparent text-[var(--text-muted)] border-transparent hover:text-[var(--text-primary)]'
+                }`}
+              >
+                <Icon className={`w-3.5 h-3.5 ${active ? 'text-[var(--accent)]' : ''}`} strokeWidth={1.85} />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Simple Mode Choice */}
+        <div className="grid grid-cols-2 gap-2.5" ref={modeRef}>
+          {[
+            {
+              value: 'code' as PracticeMode,
+              title: 'Code',
+              desc: 'Syntax & indentation',
+            },
+            {
+              value: 'general' as PracticeMode,
+              title: 'General typing',
+              desc: 'Words, numbers & symbols',
+            },
+          ].map((opt) => {
+            const active = selectedMode === opt.value;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setSelectedMode(opt.value)}
+                className={`text-left px-3.5 py-2.5 rounded-control border btn-press cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--bg-surface)] ${
+                  active
+                    ? 'bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--text-primary)]'
+                    : 'bg-[var(--bg-subtle)] border-[var(--border-hairline)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
+                }`}
+              >
+                <div className={`text-[13.5px] font-semibold ${active ? 'text-[var(--text-primary)]' : ''}`}>
+                  {opt.title}
+                </div>
+                <div className="text-[11.5px] text-[var(--text-muted)] mt-0.5 leading-snug">
+                  {opt.desc}
+                </div>
+              </button>
+            );
+          })}
         </div>
 
         {setupTab === 'generate' && (
-          <div className="space-y-4 animate-fade-in-up relative z-20">
+          <div className="space-y-4 relative z-20">
             {selectedMode === 'code' && (
-              <div className="space-y-2">
-                <label className="text-sm font-medium text-slate-700 dark:text-slate-300">Language</label>
+              <div className="space-y-1.5">
+                <label className="text-[12.5px] font-medium text-[var(--text-secondary)]">
+                  Language
+                </label>
                 <Select
                   ref={languageRef}
                   options={generateLanguages.map(l => ({ label: l.name, value: l.id }))}
-                  value={selectedLanguage.id}
+                  value={validGenerateLangId}
                   onChange={handleLanguageChange}
                   searchable
                 />
               </div>
             )}
 
-            <div className="space-y-2">
-              <label className="text-sm font-medium text-slate-700 dark:text-slate-300">Length</label>
-              <SegmentedControl
-                ref={lengthRef}
-                options={lengthOptions}
-                selectedValue={selectedLength}
-                onSelect={(value) => {
-                  setSelectedLength(value as SnippetLength);
-                  lengthRef.current?.focus();
-                }}
-                accessKeyChars={['S', 'M', 'L']}
-              />
-            </div>
-
-            {selectedMode === 'code' ? (
-              <div className="space-y-2">
-                <label className="text-sm font-medium text-slate-700 dark:text-slate-300">Difficulty Level</label>
+            {/* Separate full-width rows for Length and Complexity / Include */}
+            <div className="space-y-3">
+              <div className="space-y-1.5">
+                <div className="flex items-baseline justify-between gap-2">
+                  <label className="text-[12.5px] font-medium text-[var(--text-secondary)]">Length</label>
+                  <span className="font-mono text-[11px] text-[var(--text-muted)]">
+                    {lengthHints[selectedLength]}
+                  </span>
+                </div>
                 <SegmentedControl
-                  ref={levelRef}
-                  options={levelOptions}
-                  selectedValue={selectedLevel}
+                  ref={lengthRef}
+                  options={lengthOptions}
+                  selectedValue={selectedLength}
                   onSelect={(value) => {
-                    setSelectedLevel(value as SnippetLevel);
-                    levelRef.current?.focus();
+                    setSelectedLength(value as SnippetLength);
+                    lengthRef.current?.focus();
                   }}
-                  accessKeyChars={['Y', 'I', 'H']}
+                  accessKeyChars={['S', 'M', 'L']}
                 />
               </div>
-            ) : (
-              <div className="space-y-2" ref={contentRef}>
-                <label className="text-sm font-medium text-slate-700 dark:text-slate-300">Content Type</label>
-                <div className="flex justify-center items-center gap-1 bg-slate-200 dark:bg-slate-700 p-1 rounded-lg">
-                  <button
-                    onClick={() => toggleContentType('characters')}
-                    className={`flex-1 px-3 py-2 text-sm font-medium rounded-md transition-all duration-200 ${selectedContentTypes.includes('characters')
-                      ? 'bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 text-white shadow-sm'
-                      : 'text-slate-600 dark:text-slate-300 hover:bg-slate-300 dark:hover:bg-slate-600'
-                      }`}
-                  >
-                    Characters
-                  </button>
-                  <button
-                    onClick={() => toggleContentType('numbers')}
-                    className={`flex-1 px-3 py-2 text-sm font-medium rounded-md transition-all duration-200 ${selectedContentTypes.includes('numbers')
-                      ? 'bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 text-white shadow-sm'
-                      : 'text-slate-600 dark:text-slate-300 hover:bg-slate-300 dark:hover:bg-slate-600'
-                      }`}
-                  >
-                    Numbers
-                  </button>
-                  <button
-                    onClick={() => toggleContentType('symbols')}
-                    className={`flex-1 px-3 py-2 text-sm font-medium rounded-md transition-all duration-200 ${selectedContentTypes.includes('symbols')
-                      ? 'bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 text-white shadow-sm'
-                      : 'text-slate-600 dark:text-slate-300 hover:bg-slate-300 dark:hover:bg-slate-600'
-                      }`}
-                  >
-                    Symbols
-                  </button>
+
+              {selectedMode === 'code' ? (
+                <div className="space-y-1.5">
+                  <label className="block text-[12.5px] font-medium text-[var(--text-secondary)]">Complexity</label>
+                  <SegmentedControl
+                    ref={levelRef}
+                    options={levelOptions}
+                    selectedValue={selectedLevel}
+                    onSelect={(value) => {
+                      setSelectedLevel(value as SnippetLevel);
+                      levelRef.current?.focus();
+                    }}
+                    accessKeyChars={['B', 'T', 'P']}
+                  />
                 </div>
-              </div>
-            )}
+              ) : (
+                <div className="space-y-1.5" ref={contentRef}>
+                  <label className="block text-[12.5px] font-medium text-[var(--text-secondary)]">Include</label>
+                  <div className="flex items-center gap-1 p-1 rounded-control bg-[var(--bg-subtle)] border border-[var(--border-hairline)]">
+                    {(['characters', 'numbers', 'symbols'] as ContentType[]).map((ct) => {
+                      const active = selectedContentTypes.includes(ct);
+                      return (
+                        <button
+                          key={ct}
+                          type="button"
+                          onClick={() => toggleContentType(ct)}
+                          aria-pressed={active}
+                          className={`flex-1 h-8 px-2 text-[12.5px] font-medium rounded-[6px] capitalize btn-press ${
+                            active
+                              ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-strong)] shadow-card font-semibold'
+                              : 'bg-transparent text-[var(--text-secondary)] border border-transparent hover:text-[var(--text-primary)]'
+                          }`}
+                        >
+                          {ct === 'characters' ? 'Letters' : ct}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         )}
 
         {setupTab === 'upload' && (
-          <div className="space-y-4 animate-fade-in-up">
+          <div className="space-y-3">
             {selectedMode === 'code' && (
-              <div className="space-y-2">
-                <label className="text-sm font-medium text-slate-700 dark:text-slate-300">Language</label>
+              <div className="space-y-1.5">
+                <label className="text-[12.5px] font-medium text-[var(--text-secondary)]">Language</label>
                 <Select
                   ref={languageRef}
                   options={uploadLanguages.map(l => ({ label: l.name, value: l.id }))}
-                  value={selectedLanguage.id}
+                  value={validUploadLangId}
                   onChange={handleLanguageChange}
                   searchable
                 />
               </div>
             )}
-            <div className="space-y-2">
-              <label className="text-sm font-medium text-slate-700 dark:text-slate-300">Paste Code</label>
+            <div className="space-y-1.5">
+              <label className="text-[12.5px] font-medium text-[var(--text-secondary)]">Paste code</label>
               <textarea
                 ref={pasteTextAreaRef}
-                className="w-full h-32 p-3 border rounded-md dark:bg-slate-800 dark:border-slate-600 dark:text-white font-mono text-sm focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none resize-none"
+                className="w-full h-24 p-2.5 rounded-control bg-[var(--bg-subtle)] border border-[var(--border-strong)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] font-mono text-[12.5px] focus:border-[var(--accent)] outline-none resize-none"
                 placeholder="Paste your code here..."
                 value={pastedCode}
                 onChange={(e) => setPastedCode(e.target.value)}
               />
             </div>
 
-            <div className="relative">
+            <div className="relative py-0.5">
               <div className="absolute inset-0 flex items-center">
-                <div className="w-full border-t border-gray-300 dark:border-gray-600"></div>
+                <div className="w-full border-t border-[var(--border-hairline)]"></div>
               </div>
-              <div className="relative flex justify-center text-sm">
-                <span className="px-2 text-slate-500 dark:text-slate-400">Or upload file</span>
+              <div className="relative flex justify-center text-[11.5px]">
+                <span className="px-2 bg-[var(--bg-surface)] text-[var(--text-muted)]">Or upload file</span>
               </div>
             </div>
 
@@ -512,12 +637,11 @@ export const PracticeSetupModal: React.FC<PracticeSetupModalProps> = ({ isOpen, 
           </div>
         )}
 
-        <div className="flex justify-center gap-3 pt-4 border-t dark:border-slate-700" ref={actionButtonsRef}>
+        <div className="flex justify-center items-center gap-2.5 pt-3 border-t border-[var(--border-hairline)]" ref={actionButtonsRef}>
           <Button
             ref={backRef}
-            variant="ghost"
+            variant="outline"
             onClick={onClose}
-            className="hover:bg-slate-200 dark:hover:bg-slate-700 focus:ring-2 focus:ring-primary-500 focus:bg-slate-100 dark:focus:bg-slate-800 transition-colors"
           >
             Cancel
           </Button>
@@ -530,7 +654,7 @@ export const PracticeSetupModal: React.FC<PracticeSetupModalProps> = ({ isOpen, 
               accessKeyChar="Enter"
               accessKeyLabel="↵"
             >
-              Start Practice
+              Start practice
             </Button>
           ) : (
             <Button
@@ -539,7 +663,7 @@ export const PracticeSetupModal: React.FC<PracticeSetupModalProps> = ({ isOpen, 
               onClick={() => handleCustomCodeSubmit(pastedCode)}
               disabled={!pastedCode.trim()}
             >
-              Use This Text
+              Use this text
             </Button>
           )}
         </div>

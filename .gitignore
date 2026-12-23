@@ -14,9 +14,13 @@ build/
 .env.*
 !.env.example
 .dev.vars
+worker/.env
+worker/.env.*
+worker/.dev.vars
 
 # Cloudflare Worker / Wrangler Build Cache
 .wrangler/
+worker/.wrangler/
 
 # Logs
 npm-debug.log*
@@ -52,3 +56,6 @@ Desktop.ini
 fix_app_context.js
 __pycache__/
 *.pyc
+
+# Local Netlify folder
+.netlify/

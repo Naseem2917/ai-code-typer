@@ -11,7 +11,14 @@ interface GoalsModalProps {
   currentTimeGoal: number;
 }
 
-export const GoalsModal: React.FC<GoalsModalProps> = ({ isOpen, onClose, onSave, currentWpmGoal, currentAccuracyGoal, currentTimeGoal }) => {
+export const GoalsModal: React.FC<GoalsModalProps> = ({
+  isOpen,
+  onClose,
+  onSave,
+  currentWpmGoal,
+  currentAccuracyGoal,
+  currentTimeGoal,
+}) => {
   const [wpm, setWpm] = useState(String(currentWpmGoal));
   const [accuracy, setAccuracy] = useState(String(currentAccuracyGoal));
   const [time, setTime] = useState(String(currentTimeGoal));
@@ -24,19 +31,20 @@ export const GoalsModal: React.FC<GoalsModalProps> = ({ isOpen, onClose, onSave,
     }
   }, [isOpen, currentWpmGoal, currentAccuracyGoal, currentTimeGoal]);
 
-  const handleSave = () => {
-    const wpmGoal = parseInt(wpm, 10) || 0;
-    const accuracyGoal = parseInt(accuracy, 10) || 0;
-    const timeGoal = parseInt(time, 10) || 0;
-    onSave(wpmGoal, accuracyGoal, timeGoal);
+  const handleSave = (e: React.FormEvent) => {
+    e.preventDefault();
+    onSave(parseInt(wpm, 10) || 0, parseInt(accuracy, 10) || 0, parseInt(time, 10) || 0);
   };
 
+  const inputClass =
+    'w-full h-10 px-3 rounded-control bg-[var(--bg-subtle)] border border-[var(--border-hairline)] focus:border-[var(--accent)] text-[var(--text-primary)] font-mono tabular-nums text-[14px] outline-none';
+
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Edit Your Goals">
-      <div className="space-y-6">
-        <div className="space-y-2">
-          <label htmlFor="time-goal" className="text-sm font-medium text-gray-700 dark:text-gray-300">
-            Daily Time Goal (Minutes)
+    <Modal isOpen={isOpen} onClose={onClose} title="Edit goals" maxWidthClass="max-w-md">
+      <form onSubmit={handleSave} className="space-y-4">
+        <div className="space-y-1.5">
+          <label htmlFor="time-goal" className="text-[13px] font-medium text-[var(--text-secondary)]">
+            Daily time target (minutes)
           </label>
           <input
             id="time-goal"
@@ -44,26 +52,27 @@ export const GoalsModal: React.FC<GoalsModalProps> = ({ isOpen, onClose, onSave,
             min="0"
             value={time}
             onChange={(e) => setTime(e.target.value)}
-            className="w-full p-2 bg-slate-200 dark:bg-slate-700 dark:text-slate-50 dark:placeholder-slate-400 border border-slate-300 dark:border-slate-500 rounded-md focus:outline-none focus:ring-2 focus:ring-primary-500"
-            placeholder="e.g., 15"
+            className={inputClass}
+            placeholder="15"
           />
         </div>
-        <div className="space-y-2">
-          <label htmlFor="wpm-goal" className="text-sm font-medium text-gray-700 dark:text-gray-300">
-            WPM Goal
+        <div className="space-y-1.5">
+          <label htmlFor="wpm-goal" className="text-[13px] font-medium text-[var(--text-secondary)]">
+            WPM target
           </label>
           <input
             id="wpm-goal"
             type="number"
+            min="0"
             value={wpm}
             onChange={(e) => setWpm(e.target.value)}
-            className="w-full p-2 bg-slate-200 dark:bg-slate-700 dark:text-slate-50 dark:placeholder-slate-400 border border-slate-300 dark:border-slate-500 rounded-md focus:outline-none focus:ring-2 focus:ring-primary-500"
-            placeholder="e.g., 80"
+            className={inputClass}
+            placeholder="60"
           />
         </div>
-        <div className="space-y-2">
-          <label htmlFor="accuracy-goal" className="text-sm font-medium text-gray-700 dark:text-gray-300">
-            Accuracy Goal (%)
+        <div className="space-y-1.5">
+          <label htmlFor="accuracy-goal" className="text-[13px] font-medium text-[var(--text-secondary)]">
+            Accuracy target (%)
           </label>
           <input
             id="accuracy-goal"
@@ -72,19 +81,19 @@ export const GoalsModal: React.FC<GoalsModalProps> = ({ isOpen, onClose, onSave,
             max="100"
             value={accuracy}
             onChange={(e) => setAccuracy(e.target.value)}
-            className="w-full p-2 bg-slate-200 dark:bg-slate-700 dark:text-slate-50 dark:placeholder-slate-400 border border-slate-300 dark:border-slate-500 rounded-md focus:outline-none focus:ring-2 focus:ring-primary-500"
-            placeholder="e.g., 99"
+            className={inputClass}
+            placeholder="96"
           />
         </div>
-        <div className="flex justify-end items-center gap-2 mt-4">
-          <Button variant="ghost" onClick={onClose}>
+        <div className="flex justify-center items-center gap-2.5 pt-4 border-t border-[var(--border-hairline)]">
+          <Button type="button" variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          <Button onClick={handleSave}>
-            Save Goals
+          <Button type="submit" variant="primary">
+            Save goals
           </Button>
         </div>
-      </div>
+      </form>
     </Modal>
   );
 };

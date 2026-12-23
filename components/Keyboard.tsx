@@ -1,222 +1,253 @@
-import React, { useContext } from 'react';
+import React, { useMemo, useContext } from 'react';
 import { AppContext } from '../context/AppContext';
+import {
+  KEYBOARD_ROWS,
+  KB_GRID_COLS,
+  KB_VIEWBOX_W,
+  KB_VIEWBOX_H,
+  KB_PAD_X,
+  KB_PAD_Y,
+  KB_ROW_GAP,
+  resolveKeyTarget,
+  getFingerLabel,
+  KeyDef,
+  Finger,
+} from '../utils/fingerMapping';
 
 interface KeyboardProps {
-    nextKey: string;
-    activeKey?: string;
-    isShiftActive?: boolean;
-    showHandGuide?: boolean;
+  nextKey?: string;
+  activeKey?: string;
+  pressedKeyId?: string | null;
+  wrongKeyId?: string | null;
+  isShiftActive?: boolean;
+  isShiftPressed?: boolean;
+  isCapsLockOn?: boolean;
+  showHandGuide?: boolean;
+  isError?: boolean;
+  isPaused?: boolean;
+  isFinished?: boolean;
 }
 
-const keyRows = [
-    ['`', '1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-', '=', 'Backspace'],
-    ['Tab', 'q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p', '[', ']', '\\'],
-    ['CapsLock', 'a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l', ';', "'", 'Enter'],
-    ['Shift', 'z', 'x', 'c', 'v', 'b', 'n', 'm', ',', '.', '/', 'Shift'],
-    [' '],
+const getFingerType = (fingerId: string): Finger => {
+  const part = fingerId.split('-')[1] as Finger | undefined;
+  return part || 'index';
+};
+
+const ZONE_STYLE: Record<Finger, React.CSSProperties> = {
+  pinky: {
+    backgroundColor: 'var(--zone-pinky-bg)',
+    borderColor: 'var(--zone-pinky-border)',
+    borderBottomColor: 'var(--zone-pinky-dot)',
+  },
+  ring: {
+    backgroundColor: 'var(--zone-ring-bg)',
+    borderColor: 'var(--zone-ring-border)',
+    borderBottomColor: 'var(--zone-ring-dot)',
+  },
+  middle: {
+    backgroundColor: 'var(--zone-middle-bg)',
+    borderColor: 'var(--zone-middle-border)',
+    borderBottomColor: 'var(--zone-middle-dot)',
+  },
+  index: {
+    backgroundColor: 'var(--zone-index-bg)',
+    borderColor: 'var(--zone-index-border)',
+    borderBottomColor: 'var(--zone-index-dot)',
+  },
+  thumb: {
+    backgroundColor: 'var(--zone-thumb-bg)',
+    borderColor: 'var(--zone-thumb-border)',
+    borderBottomColor: 'var(--zone-thumb-dot)',
+  },
+};
+
+const LEGEND_ITEMS: { finger: Finger; label: string; dotVar: string }[] = [
+  { finger: 'pinky', label: 'Pinky', dotVar: 'var(--zone-pinky-dot)' },
+  { finger: 'ring', label: 'Ring', dotVar: 'var(--zone-ring-dot)' },
+  { finger: 'middle', label: 'Middle', dotVar: 'var(--zone-middle-dot)' },
+  { finger: 'index', label: 'Index', dotVar: 'var(--zone-index-dot)' },
+  { finger: 'thumb', label: 'Thumb', dotVar: 'var(--zone-thumb-dot)' },
 ];
 
-const shiftKeyRows = [
-    ['~', '!', '@', '#', '$', '%', '^', '&', '*', '(', ')', '_', '+', 'Backspace'],
-    ['Tab', 'Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P', '{', '}', '|'],
-    ['CapsLock', 'A', 'S', 'D', 'F', 'G', 'H', 'J', 'K', 'L', ':', '"', 'Enter'],
-    ['Shift', 'Z', 'X', 'C', 'V', 'B', 'N', 'M', '<', '>', '?', 'Shift'],
-    [' '],
-];
+const isSpecialKey = (def: KeyDef) =>
+  [
+    'Backspace',
+    'Tab',
+    'CapsLock',
+    'Enter',
+    'ShiftLeft',
+    'ShiftRight',
+    'CtrlLeft',
+    'CtrlRight',
+    'AltLeft',
+    'AltRight',
+    ' ',
+  ].includes(def.id);
 
-const specialKeys: { [key: string]: string } = {
-    ' ': ' ', '\n': 'Enter', '\t': 'Tab',
-};
+const isLetterKey = (def: KeyDef) => /^[a-z]$/.test(def.id);
 
-const leftHandBaseKeys = new Set(['`', '1', '2', '3', '4', '5', 'q', 'w', 'e', 'r', 't', 'a', 's', 'd', 'f', 'g', 'z', 'x', 'c', 'v', 'b']);
-const rightHandBaseKeys = new Set(['6', '7', '8', '9', '0', '-', '=', 'y', 'u', 'i', 'o', 'p', '[', ']', '\\', 'h', 'j', 'k', 'l', ';', "'", 'n', 'm', ',', '.', '/']);
+const Keyboard: React.FC<KeyboardProps> = ({
+  nextKey = '',
+  activeKey,
+  pressedKeyId = null,
+  wrongKeyId = null,
+  isShiftPressed = false,
+  isCapsLockOn = false,
+  showHandGuide: propShowHandGuide,
+  isError = false,
+  isPaused = false,
+  isFinished = false,
+}) => {
+  const context = useContext(AppContext);
+  const showHandGuide = propShowHandGuide ?? context?.showHandGuide ?? true;
 
-const shiftMap: { [key: string]: string } = {
-    '~': '`', '!': '1', '@': '2', '#': '3', '$': '4', '%': '5',
-    '^': '6', '&': '7', '*': '8', '(': '9', ')': '0', '_': '-', '+': '=',
-    '{': '[', '}': ']', '|': '\\', ':': ';', '"': "'", '<': ',', '>': '.', '?': '/'
-};
+  const targetChar = activeKey ?? nextKey;
+  const target = useMemo(
+    () => (isFinished || !targetChar ? null : resolveKeyTarget(targetChar)),
+    [targetChar, isFinished]
+  );
 
-const keyWidths: { [key: string]: string } = {
-    Backspace: 'flex-grow-[2]', Tab: 'flex-grow-[1.5]', '\\': 'flex-grow-[1.5]',
-    '|': 'flex-grow-[1.5]', CapsLock: 'flex-grow-[1.8]', Enter: 'flex-grow-[2.2]',
-    Shift: 'flex-grow-[2.5]', ' ': 'flex-grow-[8]'
-};
+  const uppercaseLetters = isShiftPressed !== isCapsLockOn;
+  const shiftSymbolsActive = isShiftPressed;
+  const activeFingerType = target && !isPaused && !isFinished ? getFingerType(target.fingerId) : null;
 
-const keyToFingerMap: { [key: string]: string } = {
-    // Left Hand - Pinky
-    '`': 'left-pinky', '~': 'left-pinky',
-    '1': 'left-pinky', '!': 'left-pinky',
-    'Tab': 'left-pinky',
-    'q': 'left-pinky', 'Q': 'left-pinky',
-    'CapsLock': 'left-pinky',
-    'a': 'left-pinky', 'A': 'left-pinky',
-    'Shift_left': 'left-pinky',
-    'z': 'left-pinky', 'Z': 'left-pinky',
+  const padX = `${(KB_PAD_X / KB_VIEWBOX_W) * 100}%`;
+  const padY = `${(KB_PAD_Y / KB_VIEWBOX_H) * 100}%`;
+  const rowGap = `${(KB_ROW_GAP / KB_VIEWBOX_H) * 100}%`;
 
-    // Left Hand - Ring
-    '2': 'left-ring', '@': 'left-ring',
-    'w': 'left-ring', 'W': 'left-ring',
-    's': 'left-ring', 'S': 'left-ring',
-    'x': 'left-ring', 'X': 'left-ring',
+  return (
+    <div className="w-full max-w-[820px] xl:max-w-[880px] mx-auto select-none" aria-hidden="true">
+      {/* Shared-Geometry 60-col CSS Grid Keyboard (no extra height below!) */}
+      <div
+        className="relative w-full"
+        style={{ aspectRatio: `${KB_VIEWBOX_W} / ${KB_VIEWBOX_H}` }}
+      >
+        <div
+          className="w-full h-full bg-[var(--bg-subtle)] border border-[var(--border-hairline)] rounded-panel flex flex-col"
+          style={{
+            paddingLeft: padX,
+            paddingRight: padX,
+            paddingTop: padY,
+            paddingBottom: padY,
+            gap: rowGap,
+          }}
+        >
+          {KEYBOARD_ROWS.map((row, rowIndex) => (
+            <div
+              key={rowIndex}
+              className="grid flex-1 min-h-0"
+              style={{
+                gridTemplateColumns: `repeat(${KB_GRID_COLS}, minmax(0, 1fr))`,
+                columnGap: '4px',
+              }}
+            >
+              {row.map((keyDef) => {
+                const isPrimaryTarget = !isPaused && !isFinished && target?.keyId === keyDef.id;
+                const isShiftTarget = !isPaused && !isFinished && target?.shiftKeyId === keyDef.id;
+                const isPressed = !!pressedKeyId && pressedKeyId === keyDef.id;
+                const isWrongPressed = !!wrongKeyId && wrongKeyId === keyDef.id;
+                const isPrimaryError = isPrimaryTarget && isError;
+                const special = isSpecialKey(keyDef);
+                const isCapsKey = keyDef.id === 'CapsLock';
+                const isShiftKey = keyDef.id === 'ShiftLeft' || keyDef.id === 'ShiftRight';
+                const fingerType = getFingerType(keyDef.fingerId);
+                const applyZoneTint =
+                  showHandGuide &&
+                  !isWrongPressed &&
+                  !isPrimaryTarget &&
+                  !isPrimaryError &&
+                  !isShiftTarget &&
+                  !(isShiftKey && isShiftPressed) &&
+                  !(isCapsKey && isCapsLockOn);
 
-    // Left Hand - Middle
-    '3': 'left-middle', '#': 'left-middle',
-    'e': 'left-middle', 'E': 'left-middle',
-    'd': 'left-middle', 'D': 'left-middle',
-    'c': 'left-middle', 'C': 'left-middle',
+                let keyColorClass =
+                  'bg-[var(--key-bg)] text-[var(--text-secondary)] border-[var(--key-border)]';
 
-    // Left Hand - Index
-    '4': 'left-index', '$': 'left-index',
-    'r': 'left-index', 'R': 'left-index',
-    'f': 'left-index', 'F': 'left-index',
-    'v': 'left-index', 'V': 'left-index',
-    '5': 'left-index', '%': 'left-index',
-    't': 'left-index', 'T': 'left-index',
-    'g': 'left-index', 'G': 'left-index',
-    'b': 'left-index', 'B': 'left-index',
+                if (isWrongPressed) {
+                  keyColorClass =
+                    'bg-[var(--danger)] text-white border-[var(--danger)] font-semibold';
+                } else if (isPrimaryError) {
+                  keyColorClass =
+                    'bg-[var(--danger-soft)] text-[var(--danger)] border-[var(--danger)]';
+                } else if (isPrimaryTarget) {
+                  keyColorClass = 'key-highlight';
+                } else if (isShiftTarget || (isShiftKey && isShiftPressed)) {
+                  keyColorClass =
+                    'key-highlight ring-2 ring-[var(--accent)] ring-offset-1 ring-offset-[var(--bg-subtle)] font-semibold';
+                } else if (isCapsKey && isCapsLockOn) {
+                  keyColorClass =
+                    'bg-[var(--warning-soft)] text-[var(--warning)] border-[var(--warning)] font-semibold';
+                } else if (applyZoneTint) {
+                  keyColorClass = 'text-[var(--text-primary)]';
+                }
 
-    // Right Hand - Index
-    '6': 'right-index', '^': 'right-index',
-    'y': 'right-index', 'Y': 'right-index',
-    'h': 'right-index', 'H': 'right-index',
-    'n': 'right-index', 'N': 'right-index',
-    '7': 'right-index', '&': 'right-index',
-    'u': 'right-index', 'U': 'right-index',
-    'j': 'right-index', 'J': 'right-index',
-    'm': 'right-index', 'M': 'right-index',
+                const emphasizeShifted =
+                  shiftSymbolsActive || (isPrimaryTarget && !!target?.needsShift);
 
-    // Right Hand - Middle
-    '8': 'right-middle', '*': 'right-middle',
-    'i': 'right-middle', 'I': 'right-middle',
-    'k': 'right-middle', 'K': 'right-middle',
-    ',': 'right-middle', '<': 'right-middle',
+                return (
+                  <div
+                    key={keyDef.id}
+                    style={{
+                      gridColumn: `${keyDef.colStart} / span ${keyDef.colSpan}`,
+                      transform: isPressed ? 'translateY(1px)' : 'none',
+                      ...(applyZoneTint ? ZONE_STYLE[fingerType] : {}),
+                    }}
+                    className={`relative h-full w-full flex rounded-[6px] border border-b-[3px] font-mono transition-[background-color,color,border-color,transform] duration-75 overflow-hidden ${keyColorClass} ${
+                      special
+                        ? 'items-center justify-center text-[10px] sm:text-[11px] font-medium'
+                        : 'flex-col justify-between p-[6%] sm:p-[5px]'
+                    }`}
+                  >
+                    {special ? (
+                      <span className="truncate px-0.5 leading-none flex items-center gap-1">
+                        {isCapsKey && (
+                          <span
+                            className={`inline-block w-1.5 h-1.5 rounded-full ${
+                              isCapsLockOn ? 'bg-[var(--warning)]' : 'bg-[var(--text-muted)] opacity-35'
+                            }`}
+                          />
+                        )}
+                        {keyDef.label}
+                      </span>
+                    ) : keyDef.shiftLabel ? (
+                      <>
+                        <span
+                          className={`text-[8.5px] sm:text-[10px] leading-none self-start ${
+                            emphasizeShifted
+                              ? 'text-current font-semibold text-[11px] sm:text-[12.5px] opacity-100'
+                              : 'opacity-60'
+                          }`}
+                        >
+                          {keyDef.shiftLabel}
+                        </span>
+                        <span
+                          className={`text-[10px] sm:text-[12px] leading-none self-start font-medium ${
+                            emphasizeShifted ? 'opacity-45 text-[8.5px] sm:text-[9.5px]' : ''
+                          }`}
+                        >
+                          {keyDef.label}
+                        </span>
+                      </>
+                    ) : (
+                      <span className="m-auto text-[11px] sm:text-[13.5px] font-medium leading-none">
+                        {isLetterKey(keyDef) && uppercaseLetters
+                          ? keyDef.label.toUpperCase()
+                          : keyDef.label}
+                      </span>
+                    )}
 
-    // Right Hand - Ring
-    '9': 'right-ring', '(': 'right-ring',
-    'o': 'right-ring', 'O': 'right-ring',
-    'l': 'right-ring', 'L': 'right-ring',
-    '.': 'right-ring', '>': 'right-ring',
-
-    // Right Hand - Pinky
-    '0': 'right-pinky', ')': 'right-pinky',
-    '-': 'right-pinky', '_': 'right-pinky',
-    '=': 'right-pinky', '+': 'right-pinky',
-    'Backspace': 'right-pinky',
-    'p': 'right-pinky', 'P': 'right-pinky',
-    '[': 'right-pinky', '{': 'right-pinky',
-    ']': 'right-pinky', '}': 'right-pinky',
-    '\\': 'right-pinky', '|': 'right-pinky',
-    'Enter': 'right-pinky',
-    ';': 'right-pinky', ':': 'right-pinky',
-    "'": 'right-pinky', '"': 'right-pinky',
-    'Shift_right': 'right-pinky',
-    '/': 'right-pinky', '?': 'right-pinky',
-
-    // Thumbs
-    ' ': 'thumb',
-};
-
-const fingerColorClasses: { [key: string]: string } = {
-    'left-pinky': 'bg-blue-500 text-white',
-    'left-ring': 'bg-green-500 text-white',
-    'left-middle': 'bg-yellow-500 text-black',
-    'left-index': 'bg-red-500 text-white',
-    'thumb': 'bg-purple-500 text-white',
-    'right-index': 'bg-red-500 text-white',
-    'right-middle': 'bg-yellow-500 text-black',
-    'right-ring': 'bg-green-500 text-white',
-    'right-pinky': 'bg-blue-500 text-white',
-    'special': 'bg-slate-300 dark:bg-slate-600'
-};
-
-const Keyboard: React.FC<KeyboardProps> = ({ nextKey, activeKey, isShiftActive: propIsShiftActive, showHandGuide: propShowHandGuide }) => {
-    const context = useContext(AppContext);
-    const showHandGuide = propShowHandGuide ?? context?.showHandGuide ?? true;
-
-    const targetKey = activeKey ?? nextKey;
-
-    const isShifted = propIsShiftActive ?? (/[A-Z!@#$%^&*()_+{}|:"<>?~]/.test(targetKey) || Object.keys(shiftMap).includes(targetKey));
-    const currentRows = isShifted ? shiftKeyRows : keyRows;
-
-    let keyToHighlight = targetKey;
-    if (targetKey === ' ') keyToHighlight = ' ';
-    if (targetKey === '\n') keyToHighlight = 'Enter';
-    if (targetKey === '\t') keyToHighlight = 'Tab';
-
-    let shiftToHighlight: 'left' | 'right' | 'none' = 'none';
-    if (isShifted) {
-        const baseKey = shiftMap[targetKey] || targetKey.toLowerCase();
-        if (leftHandBaseKeys.has(baseKey)) shiftToHighlight = 'right';
-        else if (rightHandBaseKeys.has(baseKey)) shiftToHighlight = 'left';
-    }
-
-    const getKeyColorClass = (key: string) => {
-        const finger = keyToFingerMap[key];
-        return finger ? fingerColorClasses[finger] : fingerColorClasses['special'];
-    };
-
-    return (
-        <div className="w-full max-w-4xl mx-auto p-1 sm:p-2 bg-slate-200 dark:bg-slate-800 rounded-lg shadow-lg">
-            <div className="flex flex-col gap-1">
-                {currentRows.map((row, rowIndex) => (
-                    <div key={rowIndex} className="flex gap-1 w-full justify-center">
-                        {row.map((key, keyIndex) => {
-                            let isHighlighted = keyToHighlight === key;
-
-                            let keyIdentifier = key;
-                            if (key === 'Shift') {
-                                const isLeftShift = keyIndex === 0;
-                                keyIdentifier = isLeftShift ? 'Shift_left' : 'Shift_right';
-
-                                if (isShifted) {
-                                    if (isLeftShift && shiftToHighlight === 'left') isHighlighted = true;
-                                    if (!isLeftShift && shiftToHighlight === 'right') isHighlighted = true;
-                                }
-                            }
-
-                            const isSpacebar = key === ' ';
-                            const colorClass = showHandGuide
-                                ? getKeyColorClass(keyIdentifier)
-                                : 'bg-slate-50 dark:bg-slate-700 text-slate-800 dark:text-slate-200 shadow-sm';
-
-                            const highlightClass = 'bg-[#3A3A3A] text-white dark:bg-[#E5E5E5] dark:text-black shadow-lg scale-105 ring-2 ring-primary-300 dark:ring-primary-700 z-10';
-
-                            if (isSpacebar) {
-                                return (
-                                    <div
-                                        key={`${rowIndex}-${keyIndex}`}
-                                        className={`h-8 sm:h-10 md:h-12 rounded-md transition-all duration-100 flex-shrink-0 ${keyWidths[key]} ${isHighlighted
-                                            ? highlightClass + ' animate-pulse'
-                                            : showHandGuide ? fingerColorClasses['thumb'] : colorClass
-                                            }`}
-                                    />
-                                );
-                            }
-
-                            return (
-                                <div
-                                    key={`${rowIndex}-${keyIndex}`}
-                                    className={`
-                                        h-8 sm:h-10 md:h-12 flex-1 flex items-center justify-center 
-                                        rounded-md font-sans text-sm sm:text-base font-medium
-                                        transition-all duration-100 select-none flex-shrink-0
-                                        ${keyWidths[key] || 'min-w-[1.5rem] sm:min-w-[2rem] md:min-w-[2.5rem]'}
-                                        ${isHighlighted
-                                            ? highlightClass
-                                            : colorClass
-                                        }
-                                    `}
-                                >
-                                    {key}
-                                </div>
-                            );
-                        })}
-                    </div>
-                ))}
+                    {keyDef.bump && !isPrimaryTarget && (
+                      <span className="absolute bottom-[3px] left-1/2 -translate-x-1/2 w-2.5 h-[1.5px] rounded-full bg-[var(--text-primary)] opacity-45" />
+                    )}
+                  </div>
+                );
+              })}
             </div>
+          ))}
         </div>
-    );
+      </div>
+    </div>
+  );
 };
 
 export default Keyboard;

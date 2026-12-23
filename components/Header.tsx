@@ -1,18 +1,19 @@
 import React, { useContext, useState } from 'react';
+import {
+  Code2,
+  Sun,
+  Moon,
+  Keyboard,
+  Settings as SettingsIcon,
+  Minus,
+  Plus,
+  LogIn,
+} from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { AppContext } from '../context/AppContext';
-import { SunIcon } from './icons/SunIcon';
-import { MoonIcon } from './icons/MoonIcon';
-import { KeyboardIcon } from './icons/KeyboardIcon';
-import { ChartBarIcon } from './icons/ChartBarIcon';
-import { HomeIcon } from './icons/HomeIcon';
 import { Button } from './ui/Button';
 import { FontSize } from '../types';
-import { TextSizeIncreaseIcon } from './icons/TextSizeIncreaseIcon';
-import { TextSizeDecreaseIcon } from './icons/TextSizeDecreaseIcon';
-import { PracticeIcon } from './icons/PracticeIcon';
 import { useAccessKey } from '../hooks/useAccessKey';
-import { SettingsIcon } from './icons/SettingsIcon';
 import { Modal } from './ui/Modal';
 import { Settings } from './Settings';
 
@@ -32,12 +33,10 @@ const Header: React.FC = () => {
     page,
     navigateTo,
     requestFocusOnCode,
-    isSetupModalOpen
+    isSetupModalOpen,
   } = context;
 
   const { user, loginWithGoogle, loading } = useAuth();
-
-  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
   useAccessKey('U', () => navigateTo('profile'), { disabled: isSetupModalOpen || !user });
@@ -49,179 +48,234 @@ const Header: React.FC = () => {
     }
   };
 
-  const NavButton: React.FC<{
-    page: 'home' | 'practice' | 'dashboard';
-    label: string;
-    icon: React.ReactNode;
-    accessKeyChar: string;
-    onClick: () => void;
-    className?: string;
-    showLabelAlways?: boolean;
-  }> = ({ page: buttonPage, label, icon, accessKeyChar, onClick, className, showLabelAlways }) => (
-    <Button
-      onClick={onClick}
-      variant={page === buttonPage ? 'primary' : 'ghost'}
-      size="sm"
-      className={`!py-2 !gap-2 ${className || ''}`}
-      accessKeyChar={accessKeyChar}
-      disabled={isSetupModalOpen}
-    >
-      {icon}
-      <span className={showLabelAlways ? "inline" : "hidden sm:inline"}>{label}</span>
-    </Button>
-  );
-
   const currentSizeIndex = FONT_SIZES.indexOf(fontSize);
   const canDecrease = currentSizeIndex > 0;
   const canIncrease = currentSizeIndex < FONT_SIZES.length - 1;
 
+  const navItems: {
+    id: 'home' | 'practice' | 'dashboard';
+    label: string;
+    accessKeyChar: string;
+    onClick: () => void;
+  }[] = [
+    {
+      id: 'home',
+      label: 'Home',
+      accessKeyChar: 'H',
+      onClick: () => navigateTo('home'),
+    },
+    {
+      id: 'practice',
+      label: 'Practice',
+      accessKeyChar: 'P',
+      onClick: () => {
+        if (!context.snippet) {
+          context.openSetupModal();
+        } else {
+          navigateTo('practice');
+        }
+      },
+    },
+    {
+      id: 'dashboard',
+      label: 'Dashboard',
+      accessKeyChar: 'D',
+      onClick: () => navigateTo('dashboard'),
+    },
+  ];
+
   return (
-    <header className="glass fixed top-0 left-0 right-0 z-40 border-b border-slate-200/50 dark:border-slate-700/50 transition-all duration-300">
-      <div className="container mx-auto px-4">
-        <div className="flex items-center justify-between h-16">
-          <div className="flex items-center gap-2 md:gap-4">
-            <h1 className="text-xl font-bold bg-gradient-to-r from-indigo-600 via-purple-600 to-pink-600 dark:from-indigo-400 dark:via-purple-400 dark:to-pink-400 bg-clip-text text-transparent cursor-pointer whitespace-nowrap" onClick={() => navigateTo('home')}>
-              <span className='hidden md:inline'>AI Code Typer</span>
-              <span className='inline md:hidden'>ACT</span>
-            </h1>
-            <nav className="hidden md:flex items-center gap-1 sm:gap-2">
-              <NavButton page="home" label="Home" icon={<HomeIcon className="w-5 h-5" />} accessKeyChar="H" onClick={() => navigateTo('home')} />
-              <NavButton
-                page="practice"
-                label="Practice"
-                icon={<PracticeIcon className="w-5 h-5" />}
-                accessKeyChar="P"
-                onClick={() => {
-                  if (!context.snippet) {
-                    context.openSetupModal();
-                  } else {
-                    navigateTo('practice');
+    <header className="fixed top-0 left-0 right-0 z-40 h-14 bg-[var(--bg-header)] backdrop-blur-sm border-b border-[var(--border-hairline)]">
+      <div className="max-w-[1360px] mx-auto h-full px-3 sm:px-5 lg:px-6 flex items-center justify-between gap-2">
+        {/* Left: Brand + Desktop Navigation */}
+        <div className="flex items-center gap-4 lg:gap-7 min-w-0">
+          <button
+            type="button"
+            onClick={() => navigateTo('home')}
+            className="flex items-center gap-2 text-[var(--text-primary)] hover:opacity-80 btn-press whitespace-nowrap shrink-0 rounded-control px-1 py-1"
+            aria-label="AI Code Typer home"
+          >
+            <span className="w-7 h-7 rounded-[7px] bg-[var(--bg-subtle)] border border-[var(--border-strong)] flex items-center justify-center shrink-0">
+              <Code2 className="w-4 h-4 text-[var(--accent)]" strokeWidth={1.75} />
+            </span>
+            <span className="text-[15px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]">
+              AI Code Typer
+            </span>
+          </button>
+
+          <nav className="hidden md:flex items-center gap-1" aria-label="Primary navigation">
+            {navItems.map((item) => {
+              const isActive = page === item.id;
+              return (
+                <Button
+                  key={item.id}
+                  onClick={item.onClick}
+                  variant="ghost"
+                  size="sm"
+                  accessKeyChar={item.accessKeyChar}
+                  disabled={isSetupModalOpen}
+                  aria-current={isActive ? 'page' : undefined}
+                  className={`!px-3 !h-8 !text-[13.5px] font-medium ${
+                    isActive
+                      ? '!bg-[var(--bg-subtle)] !text-[var(--text-primary)] border border-[var(--border-hairline)]'
+                      : 'text-[var(--text-secondary)] border border-transparent hover:!text-[var(--text-primary)]'
+                  }`}
+                >
+                  {item.label}
+                </Button>
+              );
+            })}
+          </nav>
+        </div>
+
+        {/* Right: Controls & Account */}
+        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+          {page === 'practice' && (
+            <div className="hidden sm:flex items-center gap-0.5 mr-1 pr-2 border-r border-[var(--border-hairline)]">
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={() => handleSettingChange(decreaseFontSize)}
+                disabled={!canDecrease || isSetupModalOpen}
+                aria-label="Decrease code font size"
+                title="Decrease font size (Alt+-)"
+                accessKeyChar="-"
+                className="!w-8 !h-8"
+              >
+                <Minus className="w-4 h-4" strokeWidth={1.75} />
+              </Button>
+              <span className="font-mono text-[11px] uppercase text-[var(--text-muted)] w-5 text-center select-none">
+                {fontSize}
+              </span>
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={() => handleSettingChange(increaseFontSize)}
+                disabled={!canIncrease || isSetupModalOpen}
+                aria-label="Increase code font size"
+                title="Increase font size (Alt+=)"
+                accessKeyChar="="
+                className="!w-8 !h-8"
+              >
+                <Plus className="w-4 h-4" strokeWidth={1.75} />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={() => handleSettingChange(toggleKeyboard)}
+                aria-label={showKeyboard ? 'Hide on-screen keyboard' : 'Show on-screen keyboard'}
+                aria-pressed={showKeyboard}
+                title="Toggle keyboard (Alt+K)"
+                disabled={isSetupModalOpen}
+                accessKeyChar="K"
+                className={`!w-8 !h-8 ${
+                  showKeyboard ? '!bg-[var(--bg-subtle)] !text-[var(--accent)]' : ''
+                }`}
+              >
+                <Keyboard className="w-4 h-4" strokeWidth={1.75} />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={() => setIsSettingsOpen(true)}
+                aria-label="Open sound settings"
+                title="Settings (Alt+S)"
+                disabled={isSetupModalOpen}
+                accessKeyChar="S"
+                className="!w-8 !h-8"
+              >
+                <SettingsIcon className="w-4 h-4" strokeWidth={1.75} />
+              </Button>
+            </div>
+          )}
+
+          {/* Theme Toggle */}
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={() => handleSettingChange(toggleTheme)}
+            aria-label={theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
+            title={theme === 'light' ? 'Dark mode (Alt+M)' : 'Light mode (Alt+M)'}
+            accessKeyChar="M"
+            disabled={isSetupModalOpen}
+            className="!w-9 !h-9 md:!w-8 md:!h-8"
+          >
+            {theme === 'light' ? (
+              <Moon className="w-4 h-4" strokeWidth={1.75} />
+            ) : (
+              <Sun className="w-4 h-4" strokeWidth={1.75} />
+            )}
+          </Button>
+
+          {/* Mobile Practice Settings button */}
+          {page === 'practice' && (
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={() => setIsSettingsOpen(true)}
+              aria-label="Open sound settings"
+              disabled={isSetupModalOpen}
+              className="sm:hidden !w-9 !h-9"
+            >
+              <SettingsIcon className="w-4 h-4" strokeWidth={1.75} />
+            </Button>
+          )}
+
+          {/* Account */}
+          {loading ? (
+            <div className="w-8 h-8 rounded-full bg-[var(--bg-subtle)] border border-[var(--border-hairline)]" />
+          ) : user ? (
+            <button
+              type="button"
+              onClick={() => navigateTo('profile')}
+              className={`w-8 h-8 rounded-full overflow-hidden border btn-press shrink-0 ${
+                page === 'profile'
+                  ? 'border-[var(--accent)] ring-2 ring-[var(--accent-soft)]'
+                  : 'border-[var(--border-strong)] hover:border-[var(--text-secondary)]'
+              }`}
+              aria-label="Open user profile"
+            >
+              <img
+                src={
+                  user.photoURL ||
+                  `https://ui-avatars.com/api/?name=${encodeURIComponent(user.displayName || 'U')}&background=18181b&color=ffffff`
+                }
+                alt={user.displayName || 'User profile'}
+                referrerPolicy="no-referrer"
+                onError={(e) => {
+                  const img = e.currentTarget;
+                  if (!img.dataset.fallback) {
+                    img.dataset.fallback = '1';
+                    img.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(user.displayName || 'U')}&background=18181b&color=ffffff`;
                   }
                 }}
+                className="w-full h-full object-cover"
               />
-              <NavButton page="dashboard" label="Dashboard" icon={<ChartBarIcon className="w-5 h-5" />} accessKeyChar="D" onClick={() => navigateTo('dashboard')} />
-            </nav>
-          </div>
-          <div className="flex items-center gap-2 sm:gap-4">
-
-            <Button variant="ghost" size="icon" onClick={() => handleSettingChange(toggleTheme)} aria-label="Toggle theme" accessKeyChar="M" disabled={isSetupModalOpen}>
-              {theme === 'light' ? <MoonIcon className="w-6 h-6" /> : <SunIcon className="w-6 h-6" />}
-            </Button>
-
-            {page === 'practice' && (
-              <>
-                <Button variant="ghost" size="icon" onClick={() => handleSettingChange(decreaseFontSize)} disabled={!canDecrease || isSetupModalOpen} aria-label="Decrease font size" accessKeyChar="-">
-                  <TextSizeDecreaseIcon className="w-6 h-6" />
-                </Button>
-                <Button variant="ghost" size="icon" onClick={() => handleSettingChange(increaseFontSize)} disabled={!canIncrease || isSetupModalOpen} aria-label="Increase font size" accessKeyChar="=">
-                  <TextSizeIncreaseIcon className="w-6 h-6" />
-                </Button>
-                <Button
-                  variant={showKeyboard ? 'secondary' : 'ghost'}
-                  size="icon"
-                  onClick={() => handleSettingChange(toggleKeyboard)}
-                  aria-label="Toggle keyboard"
-                  title="Toggle keyboard"
-                  disabled={isSetupModalOpen}
-                  accessKeyChar="K"
-                >
-                  <KeyboardIcon className="w-6 h-6" />
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  onClick={() => setIsSettingsOpen(true)}
-                  aria-label="Settings"
-                  title="Settings (Sound & Visuals)"
-                  disabled={isSetupModalOpen}
-                  accessKeyChar="S"
-                >
-                  <SettingsIcon className="w-6 h-6" />
-                </Button>
-              </>
-            )}
-
-            {/* User Profile / Sign In - Moved to Right */}
-            {loading ? (
-              // Loading Skeleton
-              <div className="w-8 h-8 rounded-full bg-slate-200 dark:bg-slate-700 animate-pulse border-2 border-slate-100 dark:border-slate-800" />
-            ) : user ? (
-              <button
-                onClick={() => navigateTo('profile')}
-                className="relative group outline-none"
-                aria-label="User Profile"
-              >
-                <img
-                  src={user.photoURL || `https://ui-avatars.com/api/?name=${user.displayName}`}
-                  alt="Profile"
-                  className={`w-8 h-8 rounded-full border-2 border-slate-200 dark:border-slate-700 transition-transform group-hover:scale-105 ${page === 'profile' ? 'ring-2 ring-primary-500 ring-offset-2 dark:ring-offset-slate-900' : ''}`}
-                />
-              </button>
-            ) : (
+            </button>
+          ) : (
+            <>
               <Button
-                variant="primary"
+                variant="secondary"
                 size="sm"
                 onClick={loginWithGoogle}
-                className="hidden sm:flex"
+                className="hidden sm:inline-flex !h-8 !px-3"
               >
-                Sign In
+                Sign in
               </Button>
-            )}
-            {/* Mobile Sign In Icon (if not logged in) */}
-            {!loading && !user && (
               <Button
                 variant="ghost"
                 size="icon"
                 onClick={loginWithGoogle}
-                className="sm:hidden text-primary-600 dark:text-primary-400"
+                aria-label="Sign in with Google"
+                title="Sign in"
+                className="sm:hidden !w-9 !h-9"
               >
-                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-6 h-6"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" /><polyline points="10 17 15 12 10 7" /><line x1="15" x2="3" y1="12" y2="12" /></svg>
+                <LogIn className="w-4 h-4" strokeWidth={1.75} />
               </Button>
-            )}
-          </div>
+            </>
+          )}
         </div>
       </div>
-      {/* Mobile Menu */}
-      {isMobileMenuOpen && (
-        <div className="md:hidden border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 absolute w-full left-0 shadow-lg z-50">
-          <div className="flex flex-col p-4 space-y-2">
-            <NavButton
-              page="home"
-              label="Home"
-              icon={<HomeIcon className="w-5 h-5" />}
-              accessKeyChar="H"
-              onClick={() => { navigateTo('home'); setIsMobileMenuOpen(false); }}
-              className="w-full justify-start"
-              showLabelAlways
-            />
-            <NavButton
-              page="practice"
-              label="Practice"
-              icon={<PracticeIcon className="w-5 h-5" />}
-              accessKeyChar="P"
-              onClick={() => {
-                if (!context.snippet) {
-                  context.openSetupModal();
-                } else {
-                  navigateTo('practice');
-                }
-                setIsMobileMenuOpen(false);
-              }}
-              className="w-full justify-start"
-              showLabelAlways
-            />
-            <NavButton
-              page="dashboard"
-              label="Dashboard"
-              icon={<ChartBarIcon className="w-5 h-5" />}
-              accessKeyChar="D"
-              onClick={() => { navigateTo('dashboard'); setIsMobileMenuOpen(false); }}
-              className="w-full justify-start"
-              showLabelAlways
-            />
-          </div>
-        </div>
-      )}
 
       {/* Settings Modal */}
       <Modal

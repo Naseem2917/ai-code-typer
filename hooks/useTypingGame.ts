@@ -268,8 +268,8 @@ const useTypingGame = (textToType: string, errorThreshold: number, options: Typi
           }
         } else {
           // --- CORRECT KEY ---
-          // Play typing sound (throttled automatically by soundManager)
-          soundManager.playTyping();
+          // Play typing sound with key weight (Space / Enter / Backspace / normal)
+          soundManager.playTyping(key);
 
           // Reset on correct
           setConsecutiveErrors(0);

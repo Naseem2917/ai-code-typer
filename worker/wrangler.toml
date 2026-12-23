@@ -2,5 +2,17 @@ name = "ai-code-typer-proxy"
 main = "index.ts"
 compatibility_date = "2024-01-01"
 
-# Bind GEMINI_API_KEY as a secret in Cloudflare:
-# Run: npx wrangler secret put GEMINI_API_KEY
+[vars]
+FIREBASE_PROJECT_ID = "ai-code-typer-db"
+
+[observability]
+enabled = true
+
+[observability.traces]
+enabled = true
+
+# D1 Global Snippet Pool Binding (Phase 2)
+[[d1_databases]]
+binding = "DB"
+database_name = "ai-code-typer-snippets"
+database_id = "fad909eb-c06a-4e04-b21e-e9a606c7be17"

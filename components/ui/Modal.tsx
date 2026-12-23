@@ -1,11 +1,11 @@
 import React, { useEffect, useRef, useContext, createContext } from 'react';
 import { createPortal } from 'react-dom';
+import { X } from 'lucide-react';
 import { Card } from './Card';
 import { Button } from './Button';
 import { AppContext } from '../../context/AppContext';
 import { useAccessKey } from '../../hooks/useAccessKey';
 
-// Context to let children know they're inside a modal
 export const ModalContext = createContext(false);
 
 interface ModalProps {
@@ -13,18 +13,22 @@ interface ModalProps {
   onClose: () => void;
   title: string;
   children: React.ReactNode;
+  maxWidthClass?: string;
 }
 
-const modalRoot = document.getElementById('modal-root');
-
-export const Modal: React.FC<ModalProps> = ({ isOpen, onClose, title, children }) => {
+export const Modal: React.FC<ModalProps> = ({
+  isOpen,
+  onClose,
+  title,
+  children,
+  maxWidthClass = 'max-w-lg',
+}) => {
   const modalRef = useRef<HTMLDivElement>(null);
   const context = useContext(AppContext);
+  const modalRoot = typeof document !== 'undefined' ? document.getElementById('modal-root') : null;
 
-  // Alt+X to close modal
   useAccessKey('X', onClose, { disabled: !isOpen });
 
-  // Auto-register modal with global state
   useEffect(() => {
     if (isOpen) {
       context?.registerModalOpen();
@@ -42,20 +46,16 @@ export const Modal: React.FC<ModalProps> = ({ isOpen, onClose, title, children }
       }
     };
 
-    const handleClickOutside = (e: React.MouseEvent) => {
-      if (e.target === e.currentTarget) {
-        onClose();
-      }
-    };
-
     if (isOpen) {
       root?.classList.add('modal-open-blur');
       document.addEventListener('keydown', handleKeyDown);
+      document.body.style.overflow = 'hidden';
     }
 
     return () => {
       root?.classList.remove('modal-open-blur');
       document.removeEventListener('keydown', handleKeyDown);
+      document.body.style.overflow = '';
     };
   }, [isOpen, onClose]);
 
@@ -65,32 +65,40 @@ export const Modal: React.FC<ModalProps> = ({ isOpen, onClose, title, children }
 
   const modalContent = (
     <div
-      className="fixed top-0 left-0 w-[100vw] h-[100vh] z-[9999] flex items-center justify-center bg-black/70 p-4"
+      className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/55 p-3 sm:p-4 animate-fade-in"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) {
           onClose();
         }
       }}
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
     >
-      <Card ref={modalRef} className="w-full max-w-md max-h-[90vh] overflow-y-auto custom-scrollbar p-6 animate-fade-in-up">
+      <Card
+        ref={modalRef}
+        className={`w-full ${maxWidthClass} max-h-[92dvh] flex flex-col overflow-hidden rounded-panel shadow-popover animate-fade-in-up`}
+      >
         <ModalContext.Provider value={true}>
-          <div className="flex justify-between items-center mb-6">
-            <h2 className="text-2xl font-bold text-slate-900 dark:text-slate-100">{title}</h2>
+          <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-[var(--border-hairline)] shrink-0">
+            <h2 className="text-[16px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]">
+              {title}
+            </h2>
             <Button
               variant="ghost"
               size="icon"
               onClick={onClose}
-              className="-m-2"
-              aria-label="Close"
+              className="!w-8 !h-8 -mr-1"
+              aria-label="Close modal"
               title="Close (Alt+X)"
               accessKeyChar="X"
             >
-              <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-              </svg>
+              <X className="w-4 h-4" strokeWidth={1.75} />
             </Button>
           </div>
-          <div>{children}</div>
+          <div className="px-5 py-4 overflow-y-auto flex-1 min-h-0">
+            {children}
+          </div>
         </ModalContext.Provider>
       </Card>
     </div>

@@ -1,0 +1,495 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ==========================================================================
+   AI Code Typer — Separately Art-Directed Theme Token System
+   Light: "Drafting Paper & Ink" (warm matte paper, charcoal ink, deep teal)
+   Dark:  "Carbon Editor & Terminal" (matte carbon, elevated graphite, mint)
+   ========================================================================== */
+
+:root {
+  color-scheme: light;
+
+  --bg-canvas: #f6f5f1;
+  --bg-surface: #ffffff;
+  --bg-subtle: #eeede8;
+  --bg-hover: #e6e4dd;
+  --bg-header: rgba(246, 245, 241, 0.94);
+
+  --border-hairline: rgba(24, 24, 27, 0.10);
+  --border-strong: rgba(24, 24, 27, 0.20);
+
+  --text-primary: #18181b;
+  --text-secondary: #4a4a52;
+  --text-muted: #63636b;
+
+  --accent: #0f766e;
+  --accent-hover: #115e59;
+  --accent-soft: rgba(15, 118, 110, 0.10);
+  --accent-text: #ffffff;
+
+  --success: #15803d;
+  --success-soft: rgba(21, 128, 61, 0.10);
+  --warning: #b45309;
+  --warning-soft: rgba(180, 83, 9, 0.12);
+  --danger: #dc2626;
+  --danger-soft: rgba(220, 38, 38, 0.10);
+
+  --chart-wpm: #0f766e;
+  --chart-acc: #52525b;
+  --chart-grid: rgba(24, 24, 27, 0.08);
+  --chart-axis: #63636b;
+
+  --key-bg: #ffffff;
+  --key-border: rgba(24, 24, 27, 0.16);
+  --key-highlight-bg: #0f766e;
+  --key-highlight-text: #ffffff;
+
+  /* Virtual Hands — Light Mode (translucent ink line-art) */
+  /* Hand / Finger Zone Tints — Light Mode */
+  --zone-pinky-bg: rgba(59, 130, 246, 0.11);
+  --zone-pinky-border: rgba(37, 99, 235, 0.45);
+  --zone-pinky-dot: #2563eb;
+
+  --zone-ring-bg: rgba(16, 185, 129, 0.12);
+  --zone-ring-border: rgba(5, 150, 105, 0.45);
+  --zone-ring-dot: #059669;
+
+  --zone-middle-bg: rgba(245, 158, 11, 0.13);
+  --zone-middle-border: rgba(217, 119, 6, 0.5);
+  --zone-middle-dot: #d97706;
+
+  --zone-index-bg: rgba(244, 63, 94, 0.11);
+  --zone-index-border: rgba(225, 29, 72, 0.45);
+  --zone-index-dot: #e11d48;
+
+  --zone-thumb-bg: rgba(15, 118, 110, 0.08);
+  --zone-thumb-border: rgba(15, 118, 110, 0.42);
+  --zone-thumb-dot: #0f766e;
+
+  --hand-stroke: rgba(24, 24, 27, 0.30);
+  --hand-fill: rgba(246, 245, 241, 0.34);
+  --hand-active-stroke: #0f766e;
+  --hand-active-fill: rgba(15, 118, 110, 0.14);
+  --hand-shift-stroke: #0d9488;
+  --hand-shift-fill: rgba(13, 148, 136, 0.10);
+  --hand-nail: rgba(24, 24, 27, 0.14);
+
+  --shadow-card: 0 1px 2px rgba(24, 24, 27, 0.04);
+  --shadow-popover: 0 12px 32px rgba(24, 24, 27, 0.09);
+
+  /* Syntax Palette — Light (Editorial Print) */
+  --syn-plain: #27272a;
+  --syn-keyword: #9a3412;
+  --syn-string: #0f766e;
+  --syn-function: #1d4ed8;
+  --syn-number: #b45309;
+  --syn-comment: #71717a;
+  --syn-operator: #52525b;
+  --syn-type: #4338ca;
+  --syn-typed-correct: #15803d;
+  --syn-caret: #0f766e;
+
+  --focus-ring: #0f766e;
+  --ease-editorial: cubic-bezier(0.22, 1, 0.36, 1);
+  --scrollbar-thumb: rgba(24, 24, 27, 0.18);
+  --scrollbar-thumb-hover: rgba(24, 24, 27, 0.32);
+}
+
+html.dark {
+  color-scheme: dark;
+
+  --bg-canvas: #0b0d10;
+  --bg-surface: #13161b;
+  --bg-subtle: #1e232b;
+  --bg-hover: #282f3a;
+  --bg-header: rgba(11, 13, 16, 0.94);
+
+  --border-hairline: rgba(236, 239, 244, 0.13);
+  --border-strong: rgba(236, 239, 244, 0.28);
+
+  --text-primary: #f1f5f9;
+  --text-secondary: #bcc5d2;
+  --text-muted: #919cab;
+
+  --accent: #34d399;
+  --accent-hover: #6ee7b7;
+  --accent-soft: rgba(52, 211, 153, 0.15);
+  --accent-text: #062118;
+
+  --success: #4ade80;
+  --success-soft: rgba(74, 222, 128, 0.12);
+  --warning: #fbbf24;
+  --warning-soft: rgba(251, 191, 36, 0.12);
+  --danger: #f87171;
+  --danger-soft: rgba(248, 113, 113, 0.14);
+
+  --chart-wpm: #34d399;
+  --chart-acc: #8b95a5;
+  --chart-grid: rgba(236, 239, 244, 0.08);
+  --chart-axis: #7e8896;
+
+  --key-bg: #1c2026;
+  --key-border: rgba(236, 239, 244, 0.14);
+  --key-highlight-bg: #34d399;
+  --key-highlight-text: #0a0d0f;
+
+  /* Virtual Hands — Dark Mode (translucent silver-mist outline) */
+  /* Hand / Finger Zone Tints — Dark Mode */
+  --zone-pinky-bg: rgba(96, 165, 250, 0.14);
+  --zone-pinky-border: rgba(96, 165, 250, 0.52);
+  --zone-pinky-dot: #60a5fa;
+
+  --zone-ring-bg: rgba(52, 211, 153, 0.13);
+  --zone-ring-border: rgba(52, 211, 153, 0.5);
+  --zone-ring-dot: #34d399;
+
+  --zone-middle-bg: rgba(251, 191, 36, 0.13);
+  --zone-middle-border: rgba(251, 191, 36, 0.5);
+  --zone-middle-dot: #fbbf24;
+
+  --zone-index-bg: rgba(251, 113, 133, 0.14);
+  --zone-index-border: rgba(251, 113, 133, 0.52);
+  --zone-index-dot: #fb7185;
+
+  --zone-thumb-bg: rgba(52, 211, 153, 0.10);
+  --zone-thumb-border: rgba(52, 211, 153, 0.45);
+  --zone-thumb-dot: #34d399;
+
+  --hand-stroke: rgba(236, 239, 244, 0.28);
+  --hand-fill: rgba(19, 22, 27, 0.26);
+  --hand-active-stroke: #34d399;
+  --hand-active-fill: rgba(52, 211, 153, 0.16);
+  --hand-shift-stroke: #6ee7b7;
+  --hand-shift-fill: rgba(110, 231, 183, 0.10);
+  --hand-nail: rgba(236, 239, 244, 0.16);
+
+  --shadow-card: none;
+  --shadow-popover: 0 16px 40px rgba(0, 0, 0, 0.45);
+
+  /* Syntax Palette — Dark (Carbon IDE) */
+  --syn-plain: #d8dee9;
+  --syn-keyword: #fb923c;
+  --syn-string: #34d399;
+  --syn-function: #7dd3fc;
+  --syn-number: #fde047;
+  --syn-comment: #6b7280;
+  --syn-operator: #9ca3af;
+  --syn-type: #c4b5fd;
+  --syn-typed-correct: #4ade80;
+  --syn-caret: #34d399;
+
+  --focus-ring: #34d399;
+  --scrollbar-thumb: rgba(236, 239, 244, 0.16);
+  --scrollbar-thumb-hover: rgba(236, 239, 244, 0.28);
+}
+
+/* Base rules */
+html,
+body {
+  min-height: 100%;
+  overflow-x: clip;
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: 'IBM Plex Sans', system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+#root {
+  min-height: 100dvh;
+}
+
+/* Accessible Focus Rings */
+:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* Tabular numerals for metrics */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Disable font ligatures in typing surfaces so exact typed characters match visually */
+.code-no-ligatures {
+  font-variant-ligatures: none;
+  font-feature-settings: "liga" 0, "calt" 0;
+}
+
+/* Flat Editorial Surfaces (replaces glassmorphism) */
+.surface-card {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  box-shadow: var(--shadow-card);
+}
+
+/* Subtle compatibility alias for any legacy class names */
+.glass,
+.glass-card {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  box-shadow: var(--shadow-card);
+}
+
+/* Signature Keycap Style */
+.keycap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 0.6875rem;
+  line-height: 1;
+  font-weight: 500;
+  color: var(--text-secondary);
+  background-color: var(--bg-subtle);
+  border: 1px solid var(--border-strong);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  padding: 0.2rem 0.4rem;
+  min-width: 1.35rem;
+  user-select: none;
+}
+
+/* On-screen keyboard active key highlight */
+.key-highlight {
+  background-color: var(--key-highlight-bg) !important;
+  color: var(--key-highlight-text) !important;
+  border-color: var(--key-highlight-bg) !important;
+}
+
+/* Syntax Token Mapping (Theme-aware, calm on untyped code) */
+.syn-token.keyword,
+.syn-token.builtin,
+.syn-token.important {
+  color: var(--syn-keyword);
+}
+.syn-token.string,
+.syn-token.char,
+.syn-token.attr-value,
+.syn-token.template-string {
+  color: var(--syn-string);
+}
+.syn-token.function,
+.syn-token.method {
+  color: var(--syn-function);
+}
+.syn-token.number,
+.syn-token.boolean,
+.syn-token.constant {
+  color: var(--syn-number);
+}
+.syn-token.comment,
+.syn-token.prolog,
+.syn-token.doctype {
+  color: var(--syn-comment);
+}
+.syn-token.operator,
+.syn-token.punctuation {
+  color: var(--syn-operator);
+}
+.syn-token.class-name,
+.syn-token.type-annotation,
+.syn-token.attr-name {
+  color: var(--syn-type);
+}
+.syn-token.plain {
+  color: var(--syn-plain);
+}
+
+/* Restrained Motion */
+@keyframes blink {
+  50% {
+    opacity: 0;
+  }
+}
+.animate-blink {
+  animation: blink 1s step-end infinite;
+}
+
+@keyframes fade-in-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.animate-fade-in-up {
+  animation: fade-in-up 0.24s var(--ease-editorial) forwards;
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.animate-fade-in {
+  animation: fade-in 0.18s var(--ease-editorial) forwards;
+}
+
+@keyframes slide-up {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.animate-slide-up {
+  animation: slide-up 0.24s var(--ease-editorial) forwards;
+}
+
+@keyframes confetti {
+  0% {
+    transform: translateY(0) rotate(0deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(100vh) rotate(720deg);
+    opacity: 0;
+  }
+}
+.animate-confetti {
+  animation: confetti 2.6s ease-in forwards;
+}
+
+@keyframes bounce-in {
+  0% {
+    transform: scale(0.85);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.btn-press {
+  transition: background-color 140ms var(--ease-editorial),
+              border-color 140ms var(--ease-editorial),
+              color 140ms var(--ease-editorial),
+              transform 120ms var(--ease-editorial),
+              opacity 140ms var(--ease-editorial);
+}
+.btn-press:active {
+  transform: scale(0.98);
+}
+
+/* Custom Scrollbar */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background-color: var(--scrollbar-thumb);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--scrollbar-thumb-hover);
+}
+
+/* Modal Backdrop State */
+#root.modal-open-blur {
+  pointer-events: none;
+}
+
+/* Alt-key shortcut badge overlay */
+html.alt-mode [accesskey] {
+  position: relative;
+}
+html.alt-mode [accesskey]::after {
+  content: attr(accesskey);
+  position: absolute;
+  bottom: -14px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--text-primary);
+  background-color: var(--bg-surface);
+  padding: 1px 4px;
+  border-radius: 4px;
+  border: 1px solid var(--border-strong);
+  text-transform: uppercase;
+  z-index: 50;
+  pointer-events: none;
+}
+
+/* Safe area helper for mobile bottom nav */
+.safe-area-bottom {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* Editor Font Size Scale */
+.typography-boost.text-sm {
+  font-size: 0.875rem;
+  line-height: 1.65;
+}
+.typography-boost.text-base {
+  font-size: 0.96875rem;
+  line-height: 1.7;
+}
+.typography-boost.text-lg {
+  font-size: 1.125rem;
+  line-height: 1.7;
+}
+.typography-boost.text-xl {
+  font-size: 1.3125rem;
+  line-height: 1.65;
+}
+
+/* Results modal star reveal */
+@keyframes results-star-pop {
+  0% {
+    transform: scale(0.6);
+    opacity: 0;
+  }
+  65% {
+    transform: scale(1.12);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes results-star-fade {
+  0% {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/* Reduced Motion Respect */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

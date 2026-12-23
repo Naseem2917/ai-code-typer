@@ -45,14 +45,14 @@ export function calculateStars(
 export function getStarMessage(stars: number): string {
     switch (stars) {
         case 5:
-            return "🌟 PERFECT! You're a typing master!";
+            return 'Perfect run. Speed and accuracy goals surpassed.';
         case 4:
-            return "⭐ EXCELLENT! Outstanding performance!";
+            return 'Excellent work. Strong pace and clean accuracy.';
         case 3:
-            return "👍 GREAT JOB! You're improving!";
+            return 'Great job. Your consistency is improving.';
         case 2:
-            return "💪 GOOD TRY! Keep practicing!";
+            return 'Good try. Focus on steady rhythm and accuracy.';
         default:
-            return "🎯 KEEP GOING! You've got this!";
+            return "Keep going. You've got this.";
     }
 }

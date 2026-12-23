@@ -2,208 +2,279 @@ import React, { useState, useEffect, useContext } from 'react';
 import { CharState } from '../hooks/useTypingGame';
 import { AppContext } from '../context/AppContext';
 
-// This is a browser-only type. Assuming Prism is loaded from CDN.
 declare const Prism: any;
 
 interface CodeSnippetProps {
-    code: string;
-    languageAlias: string;
-    charStates?: CharState[];
-    currentIndex?: number;
-    isError?: boolean;
-    cursorRef?: React.RefObject<HTMLSpanElement>;
+  code: string;
+  languageAlias: string;
+  charStates?: CharState[];
+  currentIndex?: number;
+  isError?: boolean;
+  wrongChar?: string | null;
+  wrongCharIndex?: number | null;
+  cursorRef?: React.RefObject<HTMLSpanElement | null>;
 }
 
 interface HighlightedChar {
-    char: string;
-    classNames: string[];
-    originalIndex: number;
+  char: string;
+  classNames: string[];
+  originalIndex: number;
 }
 
 interface LogicalLine {
-    chars: HighlightedChar[];
-    lineNumber: number;
+  chars: HighlightedChar[];
+  lineNumber: number;
 }
 
-const CodeSnippet: React.FC<CodeSnippetProps> = ({ code, charStates, currentIndex, languageAlias, isError, cursorRef }) => {
-    const [logicalLines, setLogicalLines] = useState<LogicalLine[]>([{ chars: [], lineNumber: 1 }]);
-    const context = useContext(AppContext);
-    if (!context) throw new Error("AppContext not found");
-    const { fontSize } = context;
+const mapPrismClasses = (rawClasses: string[]): string => {
+  const mapped: string[] = ['syn-token'];
+  for (const cls of rawClasses) {
+    if (cls !== 'token') mapped.push(cls);
+  }
+  return mapped.join(' ');
+};
 
-    const isInteractive = charStates !== undefined && currentIndex !== undefined;
+const CodeSnippet: React.FC<CodeSnippetProps> = ({
+  code,
+  charStates,
+  currentIndex,
+  languageAlias,
+  isError,
+  wrongChar = null,
+  wrongCharIndex = null,
+  cursorRef,
+}) => {
+  const [logicalLines, setLogicalLines] = useState<LogicalLine[]>([{ chars: [], lineNumber: 1 }]);
+  const [prismLoadTick, setPrismLoadTick] = useState(0);
+  const context = useContext(AppContext);
+  if (!context) throw new Error('AppContext not found');
+  const { fontSize } = context;
 
-    const fontSizeClass = {
-        sm: 'text-sm',
-        md: 'text-base',
-        lg: 'text-lg',
-        xl: 'text-xl',
-    }[fontSize];
+  const isInteractive = charStates !== undefined && currentIndex !== undefined;
 
+  const fontSizeClass = {
+    sm: 'text-sm',
+    md: 'text-base',
+    lg: 'text-lg',
+    xl: 'text-xl',
+  }[fontSize];
 
-    useEffect(() => {
-        const highlightedChars: HighlightedChar[] = [];
-        if (code && languageAlias && typeof Prism !== 'undefined' && Prism.languages[languageAlias]) {
-            try {
-                const tokens = Prism.tokenize(code, Prism.languages[languageAlias]);
-                let charIndex = 0;
+  // Dynamically load missing Prism grammar (e.g., typescript, python, rust, go)
+  useEffect(() => {
+    if (
+      languageAlias &&
+      languageAlias !== 'text' &&
+      typeof Prism !== 'undefined' &&
+      !Prism.languages[languageAlias] &&
+      Prism.plugins?.autoloader?.loadLanguages
+    ) {
+      Prism.plugins.autoloader.loadLanguages(languageAlias, () => {
+        setPrismLoadTick((t) => t + 1);
+      });
+    }
+  }, [languageAlias]);
 
-                const processTokenStream = (tokenStream: (string | any)[]) => {
-                    for (const token of tokenStream) {
-                        if (typeof token === 'string') {
-                            for (const char of token) {
-                                highlightedChars.push({ char, classNames: ['token', 'plain'], originalIndex: charIndex++ });
-                            }
-                        } else {
-                            const classNames = ['token', token.type];
-                            if (token.alias) {
-                                const aliases = Array.isArray(token.alias) ? token.alias : [token.alias];
-                                classNames.push(...aliases);
-                            }
+  useEffect(() => {
+    const highlightedChars: HighlightedChar[] = [];
+    if (code && languageAlias && typeof Prism !== 'undefined' && Prism.languages[languageAlias]) {
+      try {
+        const tokens = Prism.tokenize(code, Prism.languages[languageAlias]);
+        let charIndex = 0;
 
-                            if (typeof token.content === 'string') {
-                                for (const char of token.content) {
-                                    highlightedChars.push({ char, classNames, originalIndex: charIndex++ });
-                                }
-                            } else if (Array.isArray(token.content)) {
-                                processTokenStream(token.content);
-                            }
-                        }
-                    }
-                };
-
-                processTokenStream(tokens);
-
-                if (highlightedChars.map(c => c.char).join('') !== code) {
-                    throw new Error("Tokenization resulted in content mismatch.");
-                }
-            } catch (e) {
-                console.error("Prism tokenization failed, falling back to plain text.", e);
-                highlightedChars.length = 0;
-                highlightedChars.push(...code.split('').map((char, index) => ({ char, classNames: [], originalIndex: index })));
-            }
-        } else {
-            highlightedChars.push(...code.split('').map((char, index) => ({ char, classNames: [], originalIndex: index })));
-        }
-
-        const newLogicalLines: LogicalLine[] = [];
-        if (code) {
-            let currentLineChars: HighlightedChar[] = [];
-            let lineCounter = 1;
-
-            for (const charInfo of highlightedChars) {
-                currentLineChars.push(charInfo);
-                if (charInfo.char === '\n') {
-                    newLogicalLines.push({ chars: currentLineChars, lineNumber: lineCounter++ });
-                    currentLineChars = [];
-                }
-            }
-            if (currentLineChars.length > 0) {
-                newLogicalLines.push({ chars: currentLineChars, lineNumber: lineCounter });
-            }
-            if (newLogicalLines.length === 0) {
-                newLogicalLines.push({ chars: [], lineNumber: 1 });
-            }
-        } else {
-            newLogicalLines.push({ chars: [], lineNumber: 1 });
-        }
-        setLogicalLines(newLogicalLines);
-    }, [code, languageAlias]);
-
-    const renderChar = (charInfo: HighlightedChar) => {
-        const index = charInfo.originalIndex;
-        const isCurrentChar = isInteractive && index === currentIndex;
-
-        let charSpecificClassName;
-        let state = CharState.Idle;
-
-        if (isInteractive) {
-            if (index < currentIndex!) {
-                state = charStates![index];
-                switch (state) {
-                    case CharState.Correct:
-                        charSpecificClassName = 'text-primary-500 dark:text-primary-400';
-                        break;
-                    case CharState.Incorrect:
-                        charSpecificClassName = 'text-red-500 bg-red-500/20 rounded-sm';
-                        break;
-                    case CharState.Warning:
-                        charSpecificClassName = 'text-yellow-600 dark:text-yellow-400 bg-yellow-500/20 rounded-sm';
-                        break;
-                    default:
-                        charSpecificClassName = 'text-gray-400';
-                        break;
-                }
+        const processTokenStream = (tokenStream: (string | any)[]) => {
+          for (const token of tokenStream) {
+            if (typeof token === 'string') {
+              for (const char of token) {
+                highlightedChars.push({
+                  char,
+                  classNames: ['token', 'plain'],
+                  originalIndex: charIndex++,
+                });
+              }
             } else {
-                charSpecificClassName = 'text-gray-600 dark:text-gray-400';
+              const classNames = ['token', token.type];
+              if (token.alias) {
+                const aliases = Array.isArray(token.alias) ? token.alias : [token.alias];
+                classNames.push(...aliases);
+              }
+              if (typeof token.content === 'string') {
+                for (const char of token.content) {
+                  highlightedChars.push({ char, classNames, originalIndex: charIndex++ });
+                }
+              } else if (Array.isArray(token.content)) {
+                processTokenStream(token.content);
+              }
             }
-        } else {
-            charSpecificClassName = charInfo.classNames.join(' ');
+          }
+        };
+
+        processTokenStream(tokens);
+
+        if (highlightedChars.map((c) => c.char).join('') !== code) {
+          throw new Error('Tokenization content mismatch.');
         }
-
-        if (isInteractive && index > currentIndex!) {
-            charSpecificClassName = 'text-gray-600 dark:text-gray-400';
-        }
-
-        // --- NEW LOGIC: Handle Newline Character Highlight ---
-        const isNewline = charInfo.char === '\n';
-
-        // Check if this character (even if it's a newline) was typed incorrectly previously
-        // or is currently the active character with an error state.
-        const isErrorState =
-            (isInteractive && index < currentIndex! && state === CharState.Incorrect) ||
-            (isInteractive && isCurrentChar && isError);
-
-        return (
-            <span key={index} ref={isCurrentChar ? cursorRef : undefined} className="relative inline-block">
-                {isInteractive && isCurrentChar && !isError && (
-                    <span className="absolute top-0 left-0 w-0.5 h-full bg-primary-400 animate-blink rounded-full"></span>
-                )}
-
-                {/* If it's a newline AND it's an error (either past incorrect or current blocking error),
-                    we render a visible '↵' symbol with red background. 
-                    Otherwise, we just render the character (empty for newline).
-                */}
-                <span className={`${charSpecificClassName} ${isInteractive && isCurrentChar && isError ? 'bg-red-500/20 rounded-sm' : ''}`}>
-                    {isNewline ? (isErrorState ? <span className="text-red-500 bg-red-500/20 px-1 select-none">↵</span> : '\u200b') : charInfo.char}
-                </span>
-            </span>
+      } catch {
+        highlightedChars.length = 0;
+        highlightedChars.push(
+          ...code.split('').map((char, index) => ({
+            char,
+            classNames: ['token', 'plain'],
+            originalIndex: index,
+          }))
         );
-    };
+      }
+    } else {
+      highlightedChars.push(
+        ...code.split('').map((char, index) => ({
+          char,
+          classNames: ['token', 'plain'],
+          originalIndex: index,
+        }))
+      );
+    }
+
+    const newLogicalLines: LogicalLine[] = [];
+    if (code) {
+      let currentLineChars: HighlightedChar[] = [];
+      let lineCounter = 1;
+      for (const charInfo of highlightedChars) {
+        currentLineChars.push(charInfo);
+        if (charInfo.char === '\n') {
+          newLogicalLines.push({ chars: currentLineChars, lineNumber: lineCounter++ });
+          currentLineChars = [];
+        }
+      }
+      if (currentLineChars.length > 0) {
+        newLogicalLines.push({ chars: currentLineChars, lineNumber: lineCounter });
+      }
+      if (newLogicalLines.length === 0) {
+        newLogicalLines.push({ chars: [], lineNumber: 1 });
+      }
+    } else {
+      newLogicalLines.push({ chars: [], lineNumber: 1 });
+    }
+    setLogicalLines(newLogicalLines);
+  }, [code, languageAlias, prismLoadTick]);
+
+  const renderChar = (charInfo: HighlightedChar) => {
+    const index = charInfo.originalIndex;
+    const isCurrentChar = isInteractive && index === currentIndex;
+    const isNewline = charInfo.char === '\n';
+    let state = CharState.Idle;
+    let charClassName = '';
+
+    if (isInteractive) {
+      if (index < currentIndex!) {
+        state = charStates![index];
+        switch (state) {
+          case CharState.Correct:
+            charClassName = 'text-[var(--text-primary)]';
+            break;
+          case CharState.Incorrect:
+            charClassName = 'text-[var(--danger)] bg-[var(--danger-soft)] rounded-[2px]';
+            break;
+          case CharState.Warning:
+            charClassName = 'text-[var(--warning)] bg-[var(--warning-soft)] rounded-[2px]';
+            break;
+          default:
+            charClassName = `${mapPrismClasses(charInfo.classNames)} opacity-55`;
+            break;
+        }
+      } else {
+        // Preserve syntax highlighting on untyped code at subdued contrast so typed text stands out
+        charClassName = `${mapPrismClasses(charInfo.classNames)} opacity-60`;
+      }
+    } else {
+      charClassName = mapPrismClasses(charInfo.classNames);
+    }
+
+    const isErrorState =
+      (isInteractive && index < currentIndex! && state === CharState.Incorrect) ||
+      (isInteractive && isCurrentChar && isError);
 
     return (
-        <div className={`font-mono leading-relaxed tracking-wide ${fontSizeClass} [tab-size:4] typography-boost`}>
-            {logicalLines.map(({ chars, lineNumber }, lineIndex) => {
-                const isBlankLine = chars.length === 1 && chars[0].char === '\n';
-                const isLastLine = lineIndex === logicalLines.length - 1;
-                const showCursorAtEnd = isLastLine && isInteractive && currentIndex === code.length && code.length > 0;
-
-                return (
-                    <div key={lineIndex} className="flex">
-                        <div className="text-right pr-4 text-gray-500 dark:text-gray-400 select-none flex-shrink-0 w-10 sm:w-12" aria-hidden="true">
-                            {lineNumber}
-                        </div>
-                        <div className="flex-1 min-w-0 whitespace-pre-wrap break-all">
-                            {chars.map(renderChar)}
-
-                            {isBlankLine && <span className="opacity-0 select-none">&nbsp;</span>}
-
-                            {showCursorAtEnd && (
-                                <span ref={cursorRef} className="relative inline-block w-0">
-                                    {'\u200b'}
-                                    {isError ? (
-                                        <span className="absolute top-0 left-0 w-2 h-full bg-red-500/50 animate-pulse rounded-sm"></span>
-                                    ) : (
-                                        <span className="absolute top-0 left-0 w-0.5 h-full bg-primary-400 animate-blink rounded-full"></span>
-                                    )}
-                                </span>
-                            )}
-                        </div>
-                    </div>
-                );
-            })}
-        </div>
+      <span
+        key={index}
+        ref={isCurrentChar ? cursorRef : undefined}
+        className="relative inline"
+      >
+        {isInteractive && isCurrentChar && !isError && (
+          <span
+            className="absolute top-[1px] left-0 w-[2px] h-[1.15em] bg-[var(--syn-caret)] animate-blink rounded-full pointer-events-none"
+            aria-hidden="true"
+          />
+        )}
+        {isInteractive && wrongChar && index === wrongCharIndex && (
+          <span
+            className="absolute -top-6 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded-[4px] bg-[var(--bg-surface)] text-[var(--danger)] border border-[var(--danger)] font-mono text-[11px] font-semibold leading-none shadow-sm pointer-events-none select-none z-20 animate-fade-in"
+            aria-hidden="true"
+          >
+            {wrongChar}
+          </span>
+        )}
+        <span
+          className={`${charClassName} ${
+            isInteractive && isCurrentChar && isError
+              ? '!opacity-100 bg-[var(--danger-soft)] text-[var(--danger)] rounded-[2px]'
+              : ''
+          }`}
+        >
+          {isNewline ? (
+            <span
+              className={`inline-block w-[0.8em] text-center select-none ${
+                isErrorState
+                  ? 'text-[var(--danger)] bg-[var(--danger-soft)] rounded-[2px]'
+                  : 'opacity-0'
+              }`}
+              aria-hidden={!isErrorState}
+            >
+              ↵
+            </span>
+          ) : (
+            charInfo.char
+          )}
+        </span>
+      </span>
     );
+  };
+
+  return (
+    <div className={`font-mono code-no-ligatures [tab-size:4] typography-boost ${fontSizeClass}`}>
+      {logicalLines.map(({ chars, lineNumber }, lineIndex) => {
+        const isBlankLine = chars.length === 1 && chars[0].char === '\n';
+        const isLastLine = lineIndex === logicalLines.length - 1;
+        const showCursorAtEnd =
+          isLastLine && isInteractive && currentIndex === code.length && code.length > 0;
+
+        return (
+          <div key={lineIndex} className="flex items-start min-w-0">
+            <div
+              className="text-right pr-3 sm:pr-4 text-[var(--text-muted)] opacity-55 select-none shrink-0 w-8 sm:w-11 tabular-nums text-[0.85em] pt-[0.08em]"
+              aria-hidden="true"
+            >
+              {lineNumber}
+            </div>
+            <div className="flex-1 min-w-0 whitespace-pre-wrap break-all sm:break-words">
+              {chars.map(renderChar)}
+              {isBlankLine && <span className="opacity-0 select-none">&nbsp;</span>}
+              {showCursorAtEnd && (
+                <span ref={cursorRef} className="relative inline-block w-0">
+                  {'\u200b'}
+                  <span
+                    className={`absolute top-[1px] left-0 h-[1.15em] rounded-full ${
+                      isError
+                        ? 'w-[6px] bg-[var(--danger-soft)] border border-[var(--danger)]'
+                        : 'w-[2px] bg-[var(--syn-caret)] animate-blink'
+                    }`}
+                  />
+                </span>
+              )}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
 };
 
 export default CodeSnippet;

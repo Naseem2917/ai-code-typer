@@ -1,7 +1,15 @@
 import React, { useEffect, useState, useRef, useMemo, useContext } from 'react';
+import {
+  RotateCcw,
+  Plus,
+  BarChart3,
+  ArrowRight,
+  Play,
+  CheckCircle2,
+  AlertCircle,
+} from 'lucide-react';
 import { Modal } from './ui/Modal';
 import { Button } from './ui/Button';
-import { Stat } from './ui/Stat';
 import { StarRating } from './StarRating';
 import { CircularGauge } from './CircularGauge';
 import { ConfettiEffect } from './ConfettiEffect';
@@ -33,14 +41,20 @@ interface ResultsModalProps {
   saveStatus?: { saved: boolean; reason?: string } | null;
 }
 
+interface ActionItem {
+  label: string;
+  action: () => void;
+  icon: React.ReactNode;
+}
+
 const formatDuration = (totalSeconds: number): string => {
   if (isNaN(totalSeconds) || totalSeconds < 0) {
-    return "0:00";
+    return '0:00';
   }
   const minutes = Math.floor(totalSeconds / 60);
   const seconds = Math.floor(totalSeconds % 60);
   return `${minutes}:${seconds.toString().padStart(2, '0')}`;
-}
+};
 
 export const ResultsModal: React.FC<ResultsModalProps> = ({
   isOpen,
@@ -48,7 +62,6 @@ export const ResultsModal: React.FC<ResultsModalProps> = ({
   onPracticeSame,
   onNewSnippet,
   onViewProgress,
-  isCustomSession,
   lastPracticeAction,
   stats,
   title,
@@ -56,48 +69,36 @@ export const ResultsModal: React.FC<ResultsModalProps> = ({
   isMultiFileSession = false,
   onNextSnippet,
   hasNextSnippet = false,
-  sessionErrorMap = {},
-  sessionAttemptMap = {},
   saveStatus,
 }) => {
   const [focusedIndex, setFocusedIndex] = useState(0);
   const buttonRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
-  // Get goals from context for star calculation
   const context = useContext(AppContext);
   const { wpmGoal = 20, accuracyGoal = 95 } = context || {};
 
-  // Calculate star rating
   const stars = calculateStars(stats.wpm, stats.accuracy, wpmGoal, accuracyGoal);
   const starMessage = getStarMessage(stars);
 
-  // Animation stages for engaging reveal
-  const [animStage, setAnimStage] = useState(0);
+  // Animate values in immediately on open without changing layout height
+  const [gaugesReady, setGaugesReady] = useState(false);
 
   useEffect(() => {
     if (!isOpen) {
-      setAnimStage(0);
+      setGaugesReady(false);
       return;
     }
 
-    // Sequential animation stages
-    const stages = [
-      { delay: 0, stage: 1 },     // Modal opens
-      { delay: 500, stage: 2 },   // Stars appear
-      { delay: 1500, stage: 3 },  // Gauges fill
-      { delay: 2300, stage: 4 }   // Message + confetti
-    ];
+    const frame = requestAnimationFrame(() => {
+      setGaugesReady(true);
+    });
 
-    const timeouts = stages.map(({ delay, stage }) =>
-      setTimeout(() => setAnimStage(stage), delay)
-    );
-
-    return () => timeouts.forEach(clearTimeout);
+    return () => cancelAnimationFrame(frame);
   }, [isOpen]);
 
-  // Play star unlock sounds sequentially
+  // Sequential star unlock sounds
   useEffect(() => {
-    if (!isOpen || animStage < 2) return;
+    if (!isOpen) return;
 
     const totalStars = Math.floor(stars);
     const soundTimeouts: number[] = [];
@@ -105,23 +106,41 @@ export const ResultsModal: React.FC<ResultsModalProps> = ({
     for (let i = 1; i <= totalStars; i++) {
       const timeout = window.setTimeout(() => {
         soundManager.playStar(i);
-      }, i * 200) as unknown as number;
-
+      }, 120 + (i - 1) * 140);
       soundTimeouts.push(timeout);
     }
 
     return () => soundTimeouts.forEach(clearTimeout);
-  }, [isOpen, animStage, stars]);
+  }, [isOpen, stars]);
 
-  // FIX: Button logic now adds "View Your Progress" to the "Session Ended" popup for consistency.
-  const buttons = useMemo(() => {
-    const newSnippetButton = { label: 'New Snippet', action: onNewSnippet };
-    const practiceSameButton = { label: 'Practice Same Code', action: onPracticeSame };
-    const viewProgressButton = { label: 'View Your Progress', action: onViewProgress };
-    const nextSnippetButton = { label: 'Next Snippet', action: onNextSnippet! };
-    const resumeButton = { label: 'Resume', action: onClose };
+  const buttons = useMemo<ActionItem[]>(() => {
+    const newSnippetButton: ActionItem = {
+      label: 'New Snippet',
+      action: onNewSnippet,
+      icon: <Plus className="w-4 h-4" strokeWidth={1.75} />,
+    };
+    const practiceSameButton: ActionItem = {
+      label: 'Practice Same Code',
+      action: onPracticeSame,
+      icon: <RotateCcw className="w-3.5 h-3.5" strokeWidth={1.75} />,
+    };
+    const viewProgressButton: ActionItem = {
+      label: 'View Progress',
+      action: onViewProgress,
+      icon: <BarChart3 className="w-3.5 h-3.5" strokeWidth={1.75} />,
+    };
+    const nextSnippetButton: ActionItem = {
+      label: 'Next Snippet',
+      action: onNextSnippet!,
+      icon: <ArrowRight className="w-4 h-4" strokeWidth={1.75} />,
+    };
+    const resumeButton: ActionItem = {
+      label: 'Resume',
+      action: onClose,
+      icon: <Play className="w-4 h-4" strokeWidth={1.75} />,
+    };
 
-    let actionButtons = [];
+    const actionButtons: ActionItem[] = [];
 
     if (hasNextSnippet && onNextSnippet) {
       actionButtons.push(nextSnippetButton);
@@ -139,7 +158,17 @@ export const ResultsModal: React.FC<ResultsModalProps> = ({
     }
 
     return actionButtons;
-  }, [isEarlyExit, isMultiFileSession, lastPracticeAction, onNewSnippet, onPracticeSame, onViewProgress, onNextSnippet, hasNextSnippet, onClose]);
+  }, [
+    isEarlyExit,
+    isMultiFileSession,
+    lastPracticeAction,
+    onNewSnippet,
+    onPracticeSame,
+    onViewProgress,
+    onNextSnippet,
+    hasNextSnippet,
+    onClose,
+  ]);
 
   useEffect(() => {
     buttonRefs.current = buttonRefs.current.slice(0, buttons.length);
@@ -147,116 +176,190 @@ export const ResultsModal: React.FC<ResultsModalProps> = ({
 
   useEffect(() => {
     if (isOpen) {
-      const defaultIndex = 0;
-      setFocusedIndex(defaultIndex);
-      setTimeout(() => {
-        buttonRefs.current[defaultIndex]?.focus();
-      }, 100);
+      setFocusedIndex(0);
+      const t = window.setTimeout(() => {
+        buttonRefs.current[0]?.focus();
+      }, 60);
+      return () => clearTimeout(t);
     }
   }, [isOpen]);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (!isOpen) return;
+      if (event.key === 'Tab') return;
 
-      // For Tab/Shift+Tab, we let the browser handle focus changes.
-      // The `onFocus` prop on each button will automatically update our `focusedIndex` state.
-      if (event.key === 'Tab') {
-        return;
-      }
-
-      // For Arrow keys, we manually control focus.
-      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-        event.preventDefault(); // Prevent page scrolling
-        const direction = event.key === 'ArrowDown' ? 1 : -1;
-        const newIndex = (focusedIndex + direction + buttons.length) % buttons.length;
+      if (event.key === 'ArrowDown' || event.key === 'ArrowRight') {
+        event.preventDefault();
+        const newIndex = (focusedIndex + 1) % buttons.length;
+        setFocusedIndex(newIndex);
+        buttonRefs.current[newIndex]?.focus();
+      } else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') {
+        event.preventDefault();
+        const newIndex = (focusedIndex - 1 + buttons.length) % buttons.length;
         setFocusedIndex(newIndex);
         buttonRefs.current[newIndex]?.focus();
       } else if (event.key === 'Enter') {
         event.preventDefault();
-        // Click the button that has state-based focus
         buttonRefs.current[focusedIndex]?.click();
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-    };
+    return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, buttons, focusedIndex]);
 
+  const accuracyColor =
+    stats.accuracy >= accuracyGoal
+      ? 'success'
+      : stats.accuracy >= accuracyGoal - 10
+        ? 'warning'
+        : 'danger';
+
+  const primaryBtn = buttons[0];
+  const secondaryBtns = buttons.slice(1);
+  const showSaveNotice = isEarlyExit || (saveStatus && !saveStatus.saved);
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title={title}>
-      <div className="space-y-6">
-        {/* Star Rating Display */}
-        {animStage >= 2 && (
-          <div className="text-center">
-            <StarRating stars={stars} animated />
-          </div>
-        )}
-
-        {/* Circular Gauges for Accuracy & WPM */}
-        {animStage >= 3 && (
-          <div className="flex gap-8 justify-center mb-6">
-            <CircularGauge
-              value={stats.accuracy}
-              max={100}
-              label="accuracy"
-              color="purple"
-            />
-            <CircularGauge
-              value={stats.wpm}
-              max={wpmGoal}
-              label="wpm"
-              color="blue"
-            />
-          </div>
-        )}
-
-        {/* Motivational Message */}
-        {animStage >= 4 && (
-          <p className="text-lg text-center font-medium text-slate-700 dark:text-slate-300 animate-fade-in">
+    <Modal isOpen={isOpen} onClose={onClose} title={title || 'Session complete'} maxWidthClass="max-w-[440px]">
+      <div className="space-y-4">
+        {/* Rating & Summary */}
+        <div className="flex flex-col items-center gap-2 text-center pt-0.5">
+          <StarRating stars={stars} animated={isOpen} size={28} />
+          <p className="text-[14px] font-medium text-[var(--text-secondary)]">
             {starMessage}
           </p>
-        )}
-
-        {/* Stats Grid - Only Errors & Duration (WPM/Accuracy shown in gauges above) */}
-        <div className="grid grid-cols-2 gap-4 text-center">
-          <Stat label="Errors" value={stats.errors} />
-          <Stat label="Duration" value={formatDuration(stats.duration)} />
         </div>
 
-        {(isEarlyExit || (saveStatus && !saveStatus.saved)) && (
-          <div className={`text-center py-2 px-4 rounded-md ${saveStatus?.saved ? 'bg-green-50 text-green-700 dark:bg-green-900/30 dark:text-green-400' : 'bg-amber-50 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400'}`}>
-            <p className="font-medium">
+        {/* Unified KPI Card */}
+        <div className="rounded-card border border-[var(--border-hairline)] bg-[var(--bg-subtle)] overflow-hidden">
+          <div className="grid grid-cols-2 divide-x divide-[var(--border-hairline)] py-4 px-2">
+            <div className="flex justify-center">
+              <CircularGauge
+                value={gaugesReady ? stats.accuracy : 0}
+                max={100}
+                label="Accuracy"
+                suffix="%"
+                sublabel={`Goal ${accuracyGoal}%`}
+                color={accuracyColor}
+                size={104}
+              />
+            </div>
+            <div className="flex justify-center">
+              <CircularGauge
+                value={gaugesReady ? stats.wpm : 0}
+                max={Math.max(wpmGoal, stats.wpm, 1)}
+                label="WPM"
+                sublabel={`Goal ${wpmGoal}`}
+                color="accent"
+                size={104}
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 divide-x divide-[var(--border-hairline)] border-t border-[var(--border-hairline)] bg-[var(--bg-surface)]">
+            <div className="flex items-center justify-between px-4 py-2.5">
+              <span className="text-[12px] font-medium text-[var(--text-muted)]">
+                Errors
+              </span>
+              <span
+                className={`font-mono tabular-nums text-[15px] font-semibold ${
+                  stats.errors > 0 ? 'text-[var(--danger)]' : 'text-[var(--text-primary)]'
+                }`}
+              >
+                {stats.errors}
+              </span>
+            </div>
+            <div className="flex items-center justify-between px-4 py-2.5">
+              <span className="text-[12px] font-medium text-[var(--text-muted)]">
+                Duration
+              </span>
+              <span className="font-mono tabular-nums text-[15px] font-semibold text-[var(--text-primary)]">
+                {formatDuration(stats.duration)}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Save Status Notice */}
+        {showSaveNotice && (
+          <div
+            className={`flex items-start gap-2 rounded-control border px-3 py-2 text-[12px] leading-snug ${
+              saveStatus?.saved
+                ? 'border-[var(--success)] bg-[var(--success-soft)] text-[var(--success)]'
+                : 'border-[var(--warning)] bg-[var(--warning-soft)] text-[var(--warning)]'
+            }`}
+          >
+            {saveStatus?.saved ? (
+              <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5" strokeWidth={1.9} />
+            ) : (
+              <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" strokeWidth={1.9} />
+            )}
+            <span className="font-medium">
               {saveStatus?.saved
-                ? "Progress Saved"
-                : saveStatus?.reason || "Session Ended Early (Not Saved)"}
-            </p>
+                ? 'Progress saved.'
+                : saveStatus?.reason || 'Session ended early — not saved.'}
+            </span>
           </div>
         )}
 
-        <div className="flex flex-col gap-3">
-          {buttons.map((btn, index) => (
+        {/* Action Buttons */}
+        <div className="space-y-2.5 pt-0.5">
+          {primaryBtn && (
             <Button
-              key={btn.label}
-              ref={el => { buttonRefs.current[index] = el; }}
+              key={primaryBtn.label}
+              ref={(el) => {
+                buttonRefs.current[0] = el;
+              }}
               size="lg"
               className="w-full"
-              onClick={btn.action}
-              variant={index === focusedIndex ? 'primary' : 'secondary'}
-              onMouseEnter={() => setFocusedIndex(index)}
-              onFocus={() => setFocusedIndex(index)}
+              onClick={primaryBtn.action}
+              variant={focusedIndex === 0 ? 'primary' : 'secondary'}
+              onMouseEnter={() => setFocusedIndex(0)}
+              onFocus={() => setFocusedIndex(0)}
             >
-              {btn.label}
+              {primaryBtn.icon}
+              <span>{primaryBtn.label}</span>
             </Button>
-          ))}
+          )}
+
+          {secondaryBtns.length > 0 && (
+            <div
+              className={`grid gap-2.5 ${
+                secondaryBtns.length >= 2 ? 'grid-cols-2' : 'grid-cols-1'
+              }`}
+            >
+              {secondaryBtns.map((btn, i) => {
+                const index = i + 1;
+                const isOrphanLast =
+                  secondaryBtns.length > 1 &&
+                  secondaryBtns.length % 2 === 1 &&
+                  i === secondaryBtns.length - 1;
+                return (
+                  <Button
+                    key={btn.label}
+                    ref={(el) => {
+                      buttonRefs.current[index] = el;
+                    }}
+                    size="md"
+                    className={`w-full whitespace-nowrap ${isOrphanLast ? 'col-span-2' : ''}`}
+                    onClick={btn.action}
+                    variant={focusedIndex === index ? 'primary' : 'secondary'}
+                    onMouseEnter={() => setFocusedIndex(index)}
+                    onFocus={() => setFocusedIndex(index)}
+                  >
+                    {btn.icon}
+                    <span className="truncate">{btn.label}</span>
+                  </Button>
+                );
+              })}
+            </div>
+          )}
         </div>
       </div>
 
       {/* Confetti for high scores */}
-      {animStage >= 4 && stars >= 4 && <ConfettiEffect />}
+      {isOpen && stars >= 4 && <ConfettiEffect />}
     </Modal>
   );
 };

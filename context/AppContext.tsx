@@ -1,8 +1,19 @@
 import React, { createContext, useState, useEffect, useCallback, ReactNode, useRef } from 'react';
 import { Language, SnippetLength, SnippetLevel, FontSize, Page, PracticeStats, PracticeQueueItem, SavedContextState, PracticeMode, ContentType } from '../types';
 import { SUPPORTED_LANGUAGES } from '../constants';
-import { generateCodeSnippet, generateTargetedCodeSnippet, generateGeneralSnippet, generateErrorPracticeSnippet } from '../services/geminiService';
-import { updateDailyPracticeTime, recalculateDerivedStats } from '../services/dataService';
+import {
+  generateCodeSnippetResult,
+  generateTargetedCodeSnippet,
+  generateGeneralSnippetResult,
+  generateErrorPracticeSnippet,
+  mergeGuestSeenToCloud,
+  reportSnippetPracticed,
+  SnippetSource,
+} from '../services/geminiService';
+import { getFallbackCodeSnippet, getFallbackGeneralSnippet } from '../utils/fallbackSnippets';
+import { canGenerateLocally } from '../utils/localSnippetGenerator';
+import { buildComboKey, markSnippetPracticedLocal, markSnippetServed } from '../utils/seenSnippets';
+import { updateDailyPracticeTime, recalculateDerivedStats, getLocalDateKey, safeSetStorageItem } from '../services/dataService';
 import { useAuth } from './AuthContext';
 import { doc, getDoc, setDoc, updateDoc } from 'firebase/firestore';
 import { db } from '../firebase/config';
@@ -73,6 +84,11 @@ interface AppContextType {
   snippet: string;
   isLoadingSnippet: boolean;
   snippetError: string | null;
+  snippetStatus: 'idle' | 'loading' | 'slow' | 'fallback';
+  snippetSource: SnippetSource | null;
+  loadingLabel: string;
+  useFallbackNow: () => void;
+  markActiveSnippetPracticed: () => void;
   fetchNewSnippet: (options?: { length?: SnippetLength, level?: SnippetLevel, mode?: PracticeMode, contentTypes?: ContentType[] }) => Promise<boolean>;
   startCustomSession: (code: string, mode?: PracticeMode) => void;
   startTargetedSession: (keys: string[], options: { length: SnippetLength, level: SnippetLevel }) => void;
@@ -92,6 +108,10 @@ interface AppContextType {
   toggleKeyboard: () => void;
   showHandGuide: boolean;
   toggleHandGuide: () => void;
+  showVirtualHands: boolean;
+  toggleVirtualHands: () => void;
+  handAnimationEnabled: boolean;
+  toggleHandAnimation: () => void;
   page: Page;
   navigateTo: (page: Page) => void;
   getPreviousPage: () => Page | null;
@@ -180,7 +200,41 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const [snippet, setSnippet] = useState('');
   const [isLoadingSnippet, setIsLoadingSnippet] = useState(false);
   const [snippetError, setSnippetError] = useState<string | null>(null);
+  const [snippetStatus, setSnippetStatus] = useState<'idle' | 'loading' | 'slow' | 'fallback'>('idle');
+  const [snippetSource, setSnippetSource] = useState<SnippetSource | null>(null);
+  const [loadingLabel, setLoadingLabel] = useState<string>('');
   const [isCustomSession, setIsCustomSession] = useState(false);
+
+  // Prefetch, cancellation, circuit-breaker, and slow-wait UX refs
+  const prefetchedRef = useRef<{ comboKey: string; text: string; snippetId?: string; source: SnippetSource } | null>(null);
+  const prefetchAbortRef = useRef<AbortController | null>(null);
+  const prefetchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const prefetchFailuresRef = useRef(0);
+  const prefetchCooldownUntilRef = useRef(0);
+  const activeRequestAbortRef = useRef<AbortController | null>(null);
+  const activeFallbackTargetRef = useRef<{ mode: PracticeMode; languageId: string; length: SnippetLength; level: SnippetLevel; contentTypes: ContentType[] } | null>(null);
+  const slowTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const activeSnippetMetaRef = useRef<{ snippetId: string; comboKey: string; reportedPracticed: boolean } | null>(null);
+  const mergedSeenUidRef = useRef<string | null>(null);
+
+  // Merge guest localStorage seen snippet IDs into D1 once per sign-in
+  useEffect(() => {
+    if (!user) {
+      mergedSeenUidRef.current = null;
+      return;
+    }
+    if (mergedSeenUidRef.current === user.uid) return;
+    mergedSeenUidRef.current = user.uid;
+    mergeGuestSeenToCloud();
+  }, [user]);
+
+  const markActiveSnippetPracticed = useCallback(() => {
+    const meta = activeSnippetMetaRef.current;
+    if (!meta || meta.reportedPracticed) return;
+    meta.reportedPracticed = true;
+    markSnippetPracticedLocal(meta.comboKey, meta.snippetId);
+    reportSnippetPracticed(meta.snippetId);
+  }, []);
 
   const [snippetLength, setSnippetLength] = useState<SnippetLength>(() =>
     (localStorage.getItem('snippetLength') as SnippetLength) || 'short'
@@ -188,7 +242,14 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const [snippetLevel, setSnippetLevel] = useState<SnippetLevel>(() =>
     (localStorage.getItem('snippetLevel') as SnippetLevel) || 'easy'
   );
-  const [blockOnErrorThreshold, setBlockOnErrorThreshold] = useState<number>(2);
+  const [blockOnErrorThreshold, setBlockOnErrorThreshold] = useState<number>(() => {
+    const saved = localStorage.getItem('blockOnErrorThreshold');
+    if (saved !== null) {
+      const parsed = Number(saved);
+      if (!Number.isNaN(parsed) && parsed >= 0) return parsed;
+    }
+    return 2;
+  });
 
   const [fontSize, setFontSize] = useState<FontSize>(() => {
     const savedSize = localStorage.getItem('fontSize') as FontSize | null;
@@ -199,12 +260,27 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     return 'md'; // Default to medium
   });
   const [showKeyboard, setShowKeyboard] = useState(() => {
+    const saved = localStorage.getItem('showKeyboard');
+    if (saved !== null) return saved === 'true';
     if (typeof window !== 'undefined') {
       return window.innerWidth >= 768; // Default to true only on desktop
     }
     return true;
   });
-  const [showHandGuide, setShowHandGuide] = useState(true);
+  const [showHandGuide, setShowHandGuide] = useState(() => {
+    const saved = localStorage.getItem('showHandGuide');
+    return saved !== null ? saved === 'true' : true;
+  });
+  const [showVirtualHands, setShowVirtualHands] = useState(() => {
+    const saved = localStorage.getItem('showVirtualHands');
+    if (saved !== null) return saved === 'true';
+    return typeof window !== 'undefined' ? window.innerWidth >= 768 : true;
+  });
+  const [handAnimationEnabled, setHandAnimationEnabled] = useState(() => {
+    const saved = localStorage.getItem('handAnimationEnabled');
+    if (saved !== null) return saved === 'true';
+    return true;
+  });
 
   const [page, setPage] = useState<Page>('home');
   const previousPageRef = useRef<Page | null>(null);
@@ -234,14 +310,14 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const [accuracyGoal, setAccuracyGoal] = useState<number>(() => parseInt(localStorage.getItem('accuracyGoal') || '95', 10));
   const [timeGoal, setTimeGoal] = useState<number>(() => parseInt(localStorage.getItem('timeGoal') || '15', 10));
   const [dailyPracticeTime, setDailyPracticeTime] = useState<number>(() => {
-    const today = new Date().toISOString().split('T')[0];
+    const today = getLocalDateKey();
     const storedDate = localStorage.getItem('dailyPracticeDate');
     if (storedDate === today) {
       return Number(localStorage.getItem('dailyPracticeTime') || '0');
     }
-    // It's a new day, so clear stored time and return 0
-    localStorage.setItem('dailyPracticeTime', '0');
-    localStorage.setItem('dailyPracticeDate', today);
+    // It's a new local day, so clear stored time and return 0
+    safeSetStorageItem('dailyPracticeTime', '0');
+    safeSetStorageItem('dailyPracticeDate', today);
     return 0;
   });
 
@@ -286,6 +362,11 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     localStorage.setItem('theme', newTheme);
   };
   const toggleTheme = () => updateTheme(theme === 'light' ? 'dark' : 'light');
+
+  // Keep DOM dark class strictly synced with React theme state on mount & reloads
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', theme === 'dark');
+  }, [theme]);
 
   const updateSelectedLanguage = (lang: Language) => {
     setSelectedLanguage(lang);
@@ -337,6 +418,22 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     localStorage.setItem('showHandGuide', String(show));
   }
   const toggleHandGuide = () => updateShowHandGuide(!showHandGuide);
+
+  const toggleVirtualHands = () => {
+    setShowVirtualHands((prev) => {
+      const next = !prev;
+      localStorage.setItem('showVirtualHands', String(next));
+      return next;
+    });
+  };
+
+  const toggleHandAnimation = () => {
+    setHandAnimationEnabled((prev) => {
+      const next = !prev;
+      localStorage.setItem('handAnimationEnabled', String(next));
+      return next;
+    });
+  };
 
 
   const updateSetupTab = (tab: 'generate' | 'upload') => {
@@ -412,6 +509,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
 
   useEffect(() => {
+    const hideMenu = () => setIsAccessKeyMenuVisible(false);
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Alt') {
         e.preventDefault();
@@ -420,19 +518,23 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     };
     const handleKeyUp = (e: KeyboardEvent) => {
       if (e.key === 'Alt') {
-        setIsAccessKeyMenuVisible(false);
+        hideMenu();
       }
     };
-    const handleBlur = () => {
-      setIsAccessKeyMenuVisible(false);
+    const handleVisibilityChange = () => {
+      if (document.hidden) hideMenu();
     };
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('keyup', handleKeyUp);
-    window.addEventListener('blur', handleBlur);
+    window.addEventListener('blur', hideMenu);
+    window.addEventListener('mousedown', hideMenu);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
-      window.removeEventListener('blur', handleBlur);
+      window.removeEventListener('blur', hideMenu);
+      window.removeEventListener('mousedown', hideMenu);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, []);
 
@@ -464,6 +566,138 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     setCurrentQueueIndex(-1);
   };
 
+  const clearSlowTimer = useCallback(() => {
+    if (slowTimerRef.current) {
+      clearTimeout(slowTimerRef.current);
+      slowTimerRef.current = null;
+    }
+  }, []);
+
+  const cancelPrefetch = useCallback(() => {
+    if (prefetchTimerRef.current) {
+      clearTimeout(prefetchTimerRef.current);
+      prefetchTimerRef.current = null;
+    }
+    if (prefetchAbortRef.current) {
+      prefetchAbortRef.current.abort();
+      prefetchAbortRef.current = null;
+    }
+  }, []);
+
+  const schedulePrefetch = useCallback((params: {
+    mode: PracticeMode;
+    language: Language;
+    length: SnippetLength;
+    level: SnippetLevel;
+    contentTypes: ContentType[];
+  }) => {
+    // Only prefetch AI-eligible modes (never upload, targeted, error-training, or local JS modes)
+    if (params.mode !== 'code' && params.mode !== 'general') return;
+    if (params.mode === 'general' && canGenerateLocally(params.contentTypes)) return;
+
+    const targetComboKey = buildComboKey({
+      mode: params.mode,
+      languageId: params.language.id,
+      length: params.length,
+      level: params.level,
+      contentTypes: params.contentTypes,
+    });
+
+    if (prefetchedRef.current?.comboKey === targetComboKey) return;
+    // Prefetch circuit breaker: pause 60s after 2 consecutive failures
+    if (Date.now() < prefetchCooldownUntilRef.current) return;
+
+    cancelPrefetch();
+    prefetchTimerRef.current = setTimeout(async () => {
+      const controller = new AbortController();
+      prefetchAbortRef.current = controller;
+      try {
+        const result = params.mode === 'code'
+          ? await generateCodeSnippetResult(params.language, params.length, params.level, {
+              signal: controller.signal,
+              requestKind: 'prefetch',
+            })
+          : await generateGeneralSnippetResult(params.length, params.level, params.contentTypes, {
+              signal: controller.signal,
+              requestKind: 'prefetch',
+            });
+
+        if (!controller.signal.aborted && result.text) {
+          prefetchFailuresRef.current = 0;
+          prefetchedRef.current = {
+            comboKey: targetComboKey,
+            text: result.text,
+            snippetId: result.snippetId,
+            source: result.source,
+          };
+        }
+      } catch {
+        if (!controller.signal.aborted) {
+          prefetchFailuresRef.current += 1;
+          if (prefetchFailuresRef.current >= 2) {
+            prefetchCooldownUntilRef.current = Date.now() + 60_000;
+            prefetchFailuresRef.current = 0;
+          }
+        }
+      } finally {
+        if (prefetchAbortRef.current === controller) {
+          prefetchAbortRef.current = null;
+        }
+      }
+    }, 1500);
+  }, [cancelPrefetch]);
+
+  // Discard stale prefetch whenever config changes
+  const contentTypesKey = [...new Set(generalContentTypes)].sort().join(',');
+  useEffect(() => {
+    const activeComboKey = buildComboKey({
+      mode: practiceMode,
+      languageId: selectedLanguage.id,
+      length: snippetLength,
+      level: snippetLevel,
+      contentTypes: generalContentTypes,
+    });
+    if (prefetchedRef.current && prefetchedRef.current.comboKey !== activeComboKey) {
+      prefetchedRef.current = null;
+    }
+    cancelPrefetch();
+    // Cleanup on unmount
+    return () => {
+      cancelPrefetch();
+    };
+  }, [practiceMode, selectedLanguage.id, snippetLength, snippetLevel, contentTypesKey, cancelPrefetch]);
+
+  const applyFallbackSnippet = useCallback((
+    target: { mode: PracticeMode; languageId: string; length: SnippetLength; level: SnippetLevel; contentTypes: ContentType[] },
+    toastMessage: string
+  ) => {
+    const fb = target.mode === 'general'
+      ? getFallbackGeneralSnippet(target.contentTypes, target.length, target.level)
+      : getFallbackCodeSnippet(target.languageId, target.length, target.level);
+
+    setSnippet(convertSpacesToTabs(fb.code));
+    setSnippetError(null);
+    setSnippetStatus('fallback');
+    setSnippetSource('fallback');
+    activeSnippetMetaRef.current = null;
+    setSessionResetKey(prev => prev + 1);
+    showAlert(toastMessage, 'info');
+  }, [showAlert]);
+
+  const useFallbackNow = useCallback(() => {
+    const target = activeFallbackTargetRef.current;
+    if (!target) return;
+
+    clearSlowTimer();
+    if (activeRequestAbortRef.current) {
+      activeRequestAbortRef.current.abort();
+      activeRequestAbortRef.current = null;
+    }
+    applyFallbackSnippet(target, 'Loaded instant starter snippet.');
+    setIsLoadingSnippet(false);
+    activeFallbackTargetRef.current = null;
+  }, [clearSlowTimer, applyFallbackSnippet]);
+
   const fetchNewSnippet = useCallback(async (options?: { length?: SnippetLength, level?: SnippetLevel, mode?: PracticeMode, contentTypes?: ContentType[] }) => {
     if (isLoadingSnippet) return false;
 
@@ -471,46 +705,201 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     const targetLength = options?.length || snippetLength;
     const targetLevel = options?.level || snippetLevel;
     const targetContentTypes = options?.contentTypes || generalContentTypes;
+    const targetComboKey = buildComboKey({
+      mode: targetMode,
+      languageId: selectedLanguage.id,
+      length: targetLength,
+      level: targetLevel,
+      contentTypes: targetContentTypes,
+    });
 
-    setIsLoadingSnippet(true);
-    setSnippet('');
     setSnippetError(null);
     setIsCustomSession(false);
 
-    // Clear targeted keys if switching away from targeted mode, unless we are starting a new targeted session
+    // Clear targeted keys if switching away from targeted mode
     if (targetMode !== 'targeted') {
       setCurrentTargetedKeys([]);
     }
 
+    // 1. Instant 0ms local JS generation for Numbers / Symbols / Numbers+Symbols
+    if (targetMode === 'general' && canGenerateLocally(targetContentTypes)) {
+      const localResult = await generateGeneralSnippetResult(targetLength, targetLevel, targetContentTypes);
+      setSnippet(convertSpacesToTabs(localResult.text));
+      setSnippetStatus('idle');
+      setSnippetSource('local');
+      activeSnippetMetaRef.current = null;
+      setSessionResetKey(prev => prev + 1);
+      return true;
+    }
+
+    // 2. Instant ~0ms consume from config-matched prefetch slot
+    if (
+      (targetMode === 'code' || targetMode === 'general') &&
+      prefetchedRef.current &&
+      prefetchedRef.current.comboKey === targetComboKey
+    ) {
+      const ready = prefetchedRef.current;
+      prefetchedRef.current = null;
+      if (ready.snippetId) {
+        markSnippetServed(targetComboKey, ready.snippetId);
+        activeSnippetMetaRef.current = { snippetId: ready.snippetId, comboKey: targetComboKey, reportedPracticed: false };
+      } else {
+        activeSnippetMetaRef.current = null;
+      }
+      setSnippet(convertSpacesToTabs(ready.text));
+      setSnippetStatus('idle');
+      setSnippetSource(ready.source);
+      setSessionResetKey(prev => prev + 1);
+      schedulePrefetch({
+        mode: targetMode,
+        language: selectedLanguage,
+        length: targetLength,
+        level: targetLevel,
+        contentTypes: targetContentTypes,
+      });
+      return true;
+    }
+
+    // 3. Network call (with 8s timeout, 3s slow hint, and automatic fallback for code/general)
+    cancelPrefetch();
+    const label = targetMode === 'general'
+      ? `General · ${targetLength}`
+      : `${selectedLanguage.name} · ${targetLength}`;
+    setLoadingLabel(label);
+    setIsLoadingSnippet(true);
+    setSnippet('');
+    setSnippetStatus('loading');
+
+    const controller = new AbortController();
+    activeRequestAbortRef.current = controller;
+    const isFallbackEligible = targetMode === 'code' || targetMode === 'general';
+    activeFallbackTargetRef.current = isFallbackEligible
+      ? {
+          mode: targetMode,
+          languageId: selectedLanguage.id,
+          length: targetLength,
+          level: targetLevel,
+          contentTypes: targetContentTypes,
+        }
+      : null;
+
+    clearSlowTimer();
+    slowTimerRef.current = setTimeout(() => {
+      setSnippetStatus(prev => (prev === 'loading' ? 'slow' : prev));
+    }, 3000);
+
     try {
       let newSnippet = '';
+      let resolvedSource: SnippetSource = 'ai';
+      const currentSnippetId = activeSnippetMetaRef.current?.comboKey === targetComboKey
+        ? activeSnippetMetaRef.current.snippetId
+        : undefined;
+
       if (targetMode === 'code') {
-        newSnippet = await generateCodeSnippet(selectedLanguage, targetLength, targetLevel);
+        const result = await generateCodeSnippetResult(selectedLanguage, targetLength, targetLevel, {
+          signal: controller.signal,
+          requestKind: 'manual',
+          currentSnippetId,
+        });
+        newSnippet = result.text;
+        resolvedSource = result.source;
+        if (result.snippetId) {
+          markSnippetServed(targetComboKey, result.snippetId);
+          activeSnippetMetaRef.current = { snippetId: result.snippetId, comboKey: targetComboKey, reportedPracticed: false };
+        } else {
+          activeSnippetMetaRef.current = null;
+        }
       } else if (targetMode === 'targeted') {
+        activeSnippetMetaRef.current = null;
         const keys = currentTargetedKeys;
         if (keys.length > 0) {
-          newSnippet = await generateTargetedCodeSnippet(selectedLanguage, keys, targetLength, targetLevel);
+          newSnippet = await generateTargetedCodeSnippet(selectedLanguage, keys, targetLength, targetLevel, { signal: controller.signal });
         } else {
-          // Fallback if no keys
-          newSnippet = await generateCodeSnippet(selectedLanguage, targetLength, targetLevel);
+          const result = await generateCodeSnippetResult(selectedLanguage, targetLength, targetLevel, { signal: controller.signal });
+          newSnippet = result.text;
         }
       } else if (targetMode === 'general') {
-        newSnippet = await generateGeneralSnippet(targetLength, targetLevel, targetContentTypes);
+        const result = await generateGeneralSnippetResult(targetLength, targetLevel, targetContentTypes, {
+          signal: controller.signal,
+          requestKind: 'manual',
+          currentSnippetId,
+        });
+        newSnippet = result.text;
+        resolvedSource = result.source;
+        if (result.snippetId) {
+          markSnippetServed(targetComboKey, result.snippetId);
+          activeSnippetMetaRef.current = { snippetId: result.snippetId, comboKey: targetComboKey, reportedPracticed: false };
+        } else {
+          activeSnippetMetaRef.current = null;
+        }
+      }
+
+      if (controller.signal.aborted) {
+        return true; // Already fulfilled by useFallbackNow()
       }
 
       setSnippet(convertSpacesToTabs(newSnippet));
+      setSnippetStatus('idle');
+      setSnippetSource(resolvedSource);
       setSessionResetKey(prev => prev + 1);
+
+      if (isFallbackEligible) {
+        schedulePrefetch({
+          mode: targetMode,
+          language: selectedLanguage,
+          length: targetLength,
+          level: targetLevel,
+          contentTypes: targetContentTypes,
+        });
+      }
       return true;
     } catch (err) {
+      if (controller.signal.aborted && activeRequestAbortRef.current !== controller) {
+        // Cancelled by user clicking "Use instant snippet"
+        return true;
+      }
+
+      if (isFallbackEligible) {
+        applyFallbackSnippet(
+          {
+            mode: targetMode,
+            languageId: selectedLanguage.id,
+            length: targetLength,
+            level: targetLevel,
+            contentTypes: targetContentTypes,
+          },
+          'AI took too long — loaded instant starter snippet.'
+        );
+        return true;
+      }
+
       const errorMessage = err instanceof Error ? err.message : 'Failed to generate snippet. Please try again.';
       setSnippetError(errorMessage);
+      setSnippetStatus('idle');
       setSessionResetKey(prev => prev + 1);
       console.error(err);
       return false;
     } finally {
-      setIsLoadingSnippet(false);
+      clearSlowTimer();
+      if (activeRequestAbortRef.current === controller) {
+        activeRequestAbortRef.current = null;
+        activeFallbackTargetRef.current = null;
+        setIsLoadingSnippet(false);
+      }
     }
-  }, [selectedLanguage, snippetLength, snippetLevel, isLoadingSnippet, practiceMode, generalContentTypes, currentTargetedKeys]);
+  }, [
+    selectedLanguage,
+    snippetLength,
+    snippetLevel,
+    isLoadingSnippet,
+    practiceMode,
+    generalContentTypes,
+    currentTargetedKeys,
+    cancelPrefetch,
+    clearSlowTimer,
+    schedulePrefetch,
+    applyFallbackSnippet,
+  ]);
 
   const startCustomSession = (code: string, mode?: PracticeMode) => {
     clearPracticeQueue();
@@ -703,21 +1092,17 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       finalStats.language = 'General';
     }
 
-    let newHistory: PracticeStats[] = [];
+    // Compute synchronously from current history so localStorage & Cloud never receive an empty [] snapshot
+    const existingIndex = practiceHistory.findIndex(s => s.id === finalStats.id);
+    const newHistory =
+      existingIndex >= 0
+        ? practiceHistory.map((item, idx) => (idx === existingIndex ? finalStats : item))
+        : [...practiceHistory, finalStats].slice(-100);
 
-    setPracticeHistory(prev => {
-      const existingIndex = prev.findIndex(s => s.id === finalStats.id);
-      if (existingIndex >= 0) {
-        newHistory = [...prev];
-        newHistory[existingIndex] = finalStats;
-      } else {
-        newHistory = [...prev, finalStats].slice(-100);
-      }
-      return newHistory;
-    });
+    setPracticeHistory(newHistory);
 
-    // Save to localStorage immediately
-    localStorage.setItem('practiceHistory', JSON.stringify(newHistory));
+    // Save to localStorage immediately (quota-safe)
+    safeSetStorageItem('practiceHistory', JSON.stringify(newHistory));
 
     // Explicitly Save to Cloud
     saveHistoryToCloud(newHistory);
@@ -725,25 +1110,12 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     const newDailyTime = updateDailyPracticeTime(finalStats.duration);
     setDailyPracticeTime(newDailyTime);
 
-    if (stats.errorMap) {
-      setKeyErrorStats(prev => {
-        const newStats = { ...prev };
-        for (const [key, count] of Object.entries(stats.errorMap!)) {
-          newStats[key] = (newStats[key] || 0) + count;
-        }
-        return newStats;
-      });
-    }
-
-    if (stats.attemptMap) {
-      setKeyAttemptStats(prev => {
-        const newStats = { ...prev };
-        for (const [key, count] of Object.entries(stats.attemptMap!)) {
-          newStats[key] = (newStats[key] || 0) + count;
-        }
-        return newStats;
-      });
-    }
+    // Recalculate & persist derived key stats consistently
+    const { keyErrorStats: nextErrors, keyAttemptStats: nextAttempts } = recalculateDerivedStats(newHistory);
+    setKeyErrorStats(nextErrors);
+    setKeyAttemptStats(nextAttempts);
+    safeSetStorageItem('keyErrorStats', JSON.stringify(nextErrors));
+    safeSetStorageItem('keyAttemptStats', JSON.stringify(nextAttempts));
   };
 
 
@@ -764,13 +1136,38 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     setWpmGoal(parseInt(localStorage.getItem('wpmGoal') || '20', 10));
     setAccuracyGoal(parseInt(localStorage.getItem('accuracyGoal') || '95', 10));
     setTimeGoal(parseInt(localStorage.getItem('timeGoal') || '15', 10));
-    const today = new Date().toISOString().split('T')[0];
+    const today = getLocalDateKey();
     const storedDate = localStorage.getItem('dailyPracticeDate');
     if (storedDate === today) {
       setDailyPracticeTime(Number(localStorage.getItem('dailyPracticeTime') || '0'));
     } else {
       setDailyPracticeTime(0);
     }
+
+    const savedMode = localStorage.getItem('practiceMode') as PracticeMode | null;
+    if (savedMode) setPracticeMode(savedMode);
+
+    const savedLength = localStorage.getItem('snippetLength') as SnippetLength | null;
+    if (savedLength) setSnippetLength(savedLength);
+
+    const savedLevel = localStorage.getItem('snippetLevel') as SnippetLevel | null;
+    if (savedLevel) setSnippetLevel(savedLevel);
+
+    const savedThreshold = localStorage.getItem('blockOnErrorThreshold');
+    if (savedThreshold !== null && !Number.isNaN(Number(savedThreshold))) {
+      setBlockOnErrorThreshold(Number(savedThreshold));
+    }
+
+    const savedFontSize = localStorage.getItem('fontSize') as FontSize | null;
+    if (savedFontSize && FONT_SIZES.includes(savedFontSize)) {
+      setFontSize(savedFontSize);
+    }
+
+    const savedShowKeyboard = localStorage.getItem('showKeyboard');
+    if (savedShowKeyboard !== null) setShowKeyboard(savedShowKeyboard === 'true');
+
+    const savedShowHandGuide = localStorage.getItem('showHandGuide');
+    if (savedShowHandGuide !== null) setShowHandGuide(savedShowHandGuide === 'true');
 
     setSetupTab((localStorage.getItem('setupTab') as 'generate' | 'upload') || 'generate');
 
@@ -828,22 +1225,29 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
     const newHistory = practiceHistory.filter(s => s.timestamp !== timestamp);
 
-    // 2. Update Local State
+    // 2. Recalculate derived key stats so deleted session errors don't stay stale
+    const { keyErrorStats: nextErrors, keyAttemptStats: nextAttempts } = recalculateDerivedStats(newHistory);
+
+    // 3. Update Local State
     setPracticeHistory(newHistory);
+    setKeyErrorStats(nextErrors);
+    setKeyAttemptStats(nextAttempts);
 
-    // 3. Save to localStorage immediately
-    localStorage.setItem('practiceHistory', JSON.stringify(newHistory));
+    // 4. Save to localStorage immediately (quota-safe)
+    safeSetStorageItem('practiceHistory', JSON.stringify(newHistory));
+    safeSetStorageItem('keyErrorStats', JSON.stringify(nextErrors));
+    safeSetStorageItem('keyAttemptStats', JSON.stringify(nextAttempts));
 
-    // 4. Update Daily Stats
-    const sessionDate = new Date(sessionToDelete.timestamp).toDateString();
-    const todayDate = new Date().toDateString();
-    if (sessionDate === todayDate) {
+    // 5. Update Daily Stats using consistent local date key
+    const sessionDateKey = getLocalDateKey(new Date(sessionToDelete.timestamp));
+    const todayDateKey = getLocalDateKey();
+    if (sessionDateKey === todayDateKey) {
       setDailyPracticeTime(prevTime => Math.max(0, prevTime - sessionToDelete.duration));
       const currentDailyTime = Number(localStorage.getItem('dailyPracticeTime') || '0');
-      localStorage.setItem('dailyPracticeTime', String(Math.max(0, currentDailyTime - sessionToDelete.duration)));
+      safeSetStorageItem('dailyPracticeTime', String(Math.max(0, currentDailyTime - sessionToDelete.duration)));
     }
 
-    // 5. Update Cloud
+    // 6. Update Cloud
     saveHistoryToCloud(newHistory);
 
   }, [practiceHistory, user]);
@@ -863,22 +1267,20 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     setSnippetLength('medium');
     setSnippetLevel('medium');
     setBlockOnErrorThreshold(2);
-    setFontSize('medium');
+    setFontSize('md');
     setWpmGoal(20);
     setAccuracyGoal(95);
     setTimeGoal(15);
-    // Note: We don't reset showKeyboard/HandGuide usually as they are device dependent,
-    // but user asked for "all cache", so let's reset to defaults.
     setShowKeyboard(window.innerWidth >= 768);
     setShowHandGuide(true);
-
 
     // 2. Clear Local Storage "Cache" (Comprehensive)
     const keysToRemove = [
       'practiceHistory', 'keyErrorStats', 'keyAttemptStats', 'dailyPracticeTime', 'dailyPracticeDate',
-      'theme', 'selectedLanguage', 'generalContentTypes', 'snippetLength', 'snippetLevel',
+      'theme', 'selectedLanguage', 'practiceMode', 'generalContentTypes', 'snippetLength', 'snippetLevel',
       'blockOnErrorThreshold', 'fontSize', 'wpmGoal', 'accuracyGoal', 'timeGoal',
-      'setupTab', 'sessionResultToShow', 'continuedSession', 'showKeyboard'
+      'setupTab', 'sessionResultToShow', 'continuedSession', 'showKeyboard', 'showHandGuide',
+      'showVirtualHands', 'handAnimationEnabled', 'appSettings'
     ];
     keysToRemove.forEach(k => localStorage.removeItem(k));
 
@@ -886,14 +1288,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     if (user) {
       try {
         console.log("Wiping cloud data...");
-        // Overwrite document with empty history and default preferences
+        // Overwrite document with empty history (keep defaults consistent with Light mode)
         await setDoc(doc(db, 'users', user.uid), {
           history: [],
-          preferences: {
-            theme: 'dark',
-            languageId: SUPPORTED_LANGUAGES[0].id,
-            // Add other defaults if strictly needed for sync logic, otherwise empty implies defaults
-          }
         });
         console.log("Cloud wipe successful.");
         showAlert("All history and preferences cleared from device and cloud.", 'info');
@@ -911,7 +1308,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const value: AppContextType = {
     theme, toggleTheme,
     selectedLanguage, setSelectedLanguage: updateSelectedLanguage,
-    snippet, isLoadingSnippet, snippetError, fetchNewSnippet, startCustomSession, startTargetedSession, startErrorPracticeSession,
+    snippet, isLoadingSnippet, snippetError, snippetStatus, snippetSource, loadingLabel, useFallbackNow, markActiveSnippetPracticed, fetchNewSnippet, startCustomSession, startTargetedSession, startErrorPracticeSession,
     isCustomSession, isMultiFileSession: practiceQueue.length > 0,
     snippetLength, setSnippetLength: updateSnippetLength,
     snippetLevel, setSnippetLevel: updateSnippetLevel,
@@ -919,6 +1316,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     fontSize, increaseFontSize, decreaseFontSize,
     showKeyboard, toggleKeyboard,
     showHandGuide, toggleHandGuide,
+    showVirtualHands, toggleVirtualHands,
+    handAnimationEnabled, toggleHandAnimation,
     page, navigateTo, getPreviousPage,
     isSetupModalOpen, openSetupModal, closeSetupModal,
     isInitialSetupComplete,

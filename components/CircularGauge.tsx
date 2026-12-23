@@ -4,71 +4,96 @@ interface CircularGaugeProps {
     value: number;
     max: number;
     label: string;
-    color: 'purple' | 'blue' | 'green';
+    suffix?: string;
+    sublabel?: string;
+    color: 'accent' | 'success' | 'warning' | 'danger' | 'neutral';
+    size?: number;
 }
 
 /**
  * Circular Progress Gauge Component
- * 
- * Displays metric in circular progress indicator
- * - Smooth fill animation
- * - Color-coded by metric type
+ *
+ * Uses CSS variable tokens for separate Light/Dark theming, tabular monospace
+ * numerals, and crisp stroke proportions.
  */
 export const CircularGauge: React.FC<CircularGaugeProps> = ({
     value,
     max,
     label,
+    suffix = '',
+    sublabel,
     color,
+    size = 104,
 }) => {
-    const percentage = Math.min((value / max) * 100, 100);
-    const circumference = 2 * Math.PI * 40;
-    const strokeDasharray = `${(percentage / 100) * circumference} ${circumference}`;
+    const safeMax = max > 0 ? max : 100;
+    const clampedValue = Number.isFinite(value) ? Math.max(0, value) : 0;
+    const percentage = Math.min((clampedValue / safeMax) * 100, 100);
+    const radius = 40;
+    const circumference = 2 * Math.PI * radius;
+    const dashLength = (percentage / 100) * circumference;
 
-    const colorClasses = {
-        purple: 'stroke-purple-500',
-        blue: 'stroke-blue-500',
-        green: 'stroke-green-500',
-    };
+    const strokeVar = {
+        accent: 'var(--accent)',
+        success: 'var(--success)',
+        warning: 'var(--warning)',
+        danger: 'var(--danger)',
+        neutral: 'var(--text-secondary)',
+    }[color];
 
     return (
-        <div className="relative w-32 h-32">
-            <svg viewBox="0 0 100 100" className="transform -rotate-90">
-                {/* Background circle */}
-                <circle
-                    cx="50"
-                    cy="50"
-                    r="40"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="8"
-                    className="text-slate-200 dark:text-slate-700"
-                />
+        <div className="flex flex-col items-center gap-1.5">
+            <div
+                className="relative"
+                style={{ width: `${size}px`, height: `${size}px` }}
+            >
+                <svg viewBox="0 0 100 100" className="w-full h-full -rotate-90">
+                    {/* Track circle */}
+                    <circle
+                        cx="50"
+                        cy="50"
+                        r={radius}
+                        fill="none"
+                        stroke="var(--border-hairline)"
+                        strokeWidth="7.5"
+                    />
 
-                {/* Progress circle */}
-                <circle
-                    cx="50"
-                    cy="50"
-                    r="40"
-                    fill="none"
-                    strokeWidth="8"
-                    strokeLinecap="round"
-                    className={`${colorClasses[color]} transition-all duration-800 ease-out`}
-                    style={{
-                        strokeDasharray,
-                        strokeDashoffset: 0,
-                    }}
-                />
-            </svg>
+                    {/* Progress arc */}
+                    <circle
+                        cx="50"
+                        cy="50"
+                        r={radius}
+                        fill="none"
+                        stroke={strokeVar}
+                        strokeWidth="7.5"
+                        strokeLinecap="round"
+                        className="transition-[stroke-dasharray] duration-700 ease-out"
+                        style={{
+                            strokeDasharray: `${dashLength} ${circumference}`,
+                            strokeDashoffset: 0,
+                        }}
+                    />
+                </svg>
 
-            {/* Center text */}
-            <div className="absolute inset-0 flex flex-col items-center justify-center">
-                <span className="text-2xl font-bold text-slate-900 dark:text-slate-100">
-                    {Math.round(value)}
-                </span>
-                <span className="text-xs text-slate-500 dark:text-slate-400">
-                    {label}
-                </span>
+                {/* Center readout */}
+                <div className="absolute inset-0 flex flex-col items-center justify-center">
+                    <span className="font-mono tabular-nums text-[24px] font-semibold leading-none tracking-[-0.03em] text-[var(--text-primary)]">
+                        {Math.round(clampedValue)}
+                        {suffix && (
+                            <span className="text-[13px] font-medium text-[var(--text-muted)] ml-0.5">
+                                {suffix}
+                            </span>
+                        )}
+                    </span>
+                    <span className="text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)] mt-1">
+                        {label}
+                    </span>
+                </div>
             </div>
+            {sublabel && (
+                <span className="text-[11px] font-mono tabular-nums text-[var(--text-muted)]">
+                    {sublabel}
+                </span>
+            )}
         </div>
     );
 };

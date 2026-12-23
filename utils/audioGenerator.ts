@@ -1,224 +1,403 @@
 /**
- * Audio Generator using Web Audio API
- * 
- * Three distinct keyboard sounds + error + star
- * Optimized for realistic feel without external files
+ * Physically-Modeled Mechanical Keyboard Sound Synthesizer
+ *
+ * Uses Web Audio API with:
+ *  - Pre-generated pink & white noise buffers (realistic mechanical click transients)
+ *  - Bandpass / lowpass resonant body filtering (no harsh bare square/sawtooth waves)
+ *  - DynamicsCompressorNode limiter (zero clipping during rapid typing)
+ *  - Subtle pitch & gain micro-variation + distinct key weights (Space, Enter, Backspace)
+ *  - Separate subtle key-release (upstroke) sound
+ *  - Voice limiting (max 6 concurrent key voices)
+ *
+ * 100% original synthesized audio — zero external copyrighted audio files.
  */
 
+export type SoundProfile = 'tactile' | 'thock' | 'clicky';
+export type KeyWeight = 'normal' | 'space' | 'enter' | 'backspace';
+
+const MAX_CONCURRENT_VOICES = 6;
+
 export class AudioGenerator {
-    private ctx: AudioContext;
-    private unlocked: boolean = false;
+  private ctx: AudioContext | null = null;
+  private masterGain: GainNode | null = null;
+  private compressor: DynamicsCompressorNode | null = null;
+  private whiteNoiseBuffer: AudioBuffer | null = null;
+  private pinkNoiseBuffer: AudioBuffer | null = null;
+  private unlocked = false;
+  private activeVoices = 0;
 
-    constructor() {
-        // @ts-ignore - webkit prefix for Safari
-        this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+  private ensureContext(): AudioContext | null {
+    if (typeof window === 'undefined') return null;
+    if (!this.ctx || this.ctx.state === 'closed') {
+      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      if (!AudioCtx) return null;
+      this.ctx = new AudioCtx();
+
+      this.compressor = this.ctx.createDynamicsCompressor();
+      this.compressor.threshold.value = -14;
+      this.compressor.knee.value = 18;
+      this.compressor.ratio.value = 6;
+      this.compressor.attack.value = 0.003;
+      this.compressor.release.value = 0.08;
+
+      this.masterGain = this.ctx.createGain();
+      this.masterGain.gain.value = 0.9;
+
+      this.compressor.connect(this.masterGain);
+      this.masterGain.connect(this.ctx.destination);
+
+      this.whiteNoiseBuffer = this.createWhiteNoiseBuffer(this.ctx, 0.08);
+      this.pinkNoiseBuffer = this.createPinkNoiseBuffer(this.ctx, 0.12);
     }
+    return this.ctx;
+  }
 
-    /**
-     * Unlock AudioContext on user interaction
-     */
-    async unlock(): Promise<void> {
-        if (this.unlocked) return;
-
-        try {
-            if (this.ctx.state === 'closed') {
-                // @ts-ignore
-                this.ctx = new (window.AudioContext || window.webkitAudioContext)();
-            }
-
-            if (this.ctx.state === 'suspended') {
-                await this.ctx.resume();
-            }
-            this.unlocked = true;
-        } catch (err) {
-            console.warn('AudioContext unlock failed:', err);
-        }
+  private createWhiteNoiseBuffer(ctx: AudioContext, durationSec: number): AudioBuffer {
+    const length = Math.floor(ctx.sampleRate * durationSec);
+    const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < length; i++) {
+      data[i] = Math.random() * 2 - 1;
     }
+    return buffer;
+  }
 
-    /**
-     * Cherry MX Blue - CLICKY
-     * Sharp, loud, distinct click with high-pitched snap
-     */
-    playClicky(volume: number = 0.3): void {
-        if (!this.unlocked) return;
-
-        const now = this.ctx.currentTime;
-
-        // High-frequency click oscillator
-        const osc1 = this.ctx.createOscillator();
-        const osc2 = this.ctx.createOscillator();
-        const gain = this.ctx.createGain();
-
-        osc1.connect(gain);
-        osc2.connect(gain);
-        gain.connect(this.ctx.destination);
-
-        // Sharp high click
-        osc1.type = 'square';
-        osc1.frequency.setValueAtTime(3000, now);
-        osc1.frequency.exponentialRampToValueAtTime(1500, now + 0.005);
-
-        // Mid-range body
-        osc2.type = 'sawtooth';
-        osc2.frequency.setValueAtTime(800, now);
-        osc2.frequency.exponentialRampToValueAtTime(200, now + 0.015);
-
-        // Softer attack - reduced volume
-        gain.gain.setValueAtTime(volume * 0.6, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.03);
-
-        osc1.start(now);
-        osc1.stop(now + 0.03);
-        osc2.start(now);
-        osc2.stop(now + 0.03);
-
-        osc1.onended = () => {
-            osc1.disconnect();
-            osc2.disconnect();
-            gain.disconnect();
-        };
+  private createPinkNoiseBuffer(ctx: AudioContext, durationSec: number): AudioBuffer {
+    const length = Math.floor(ctx.sampleRate * durationSec);
+    const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+    for (let i = 0; i < length; i++) {
+      const white = Math.random() * 2 - 1;
+      b0 = 0.99886 * b0 + white * 0.0555179;
+      b1 = 0.99332 * b1 + white * 0.0750759;
+      b2 = 0.96900 * b2 + white * 0.1538520;
+      b3 = 0.86650 * b3 + white * 0.3104856;
+      b4 = 0.55000 * b4 + white * 0.5329522;
+      b5 = -0.7616 * b5 - white * 0.0168980;
+      data[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.11;
+      b6 = white * 0.115926;
     }
+    return buffer;
+  }
 
-    /**
-     * Cherry MX Brown - TACTILE
-     * Softer bump, muted, less sharp
-     */
-    playTactile(volume: number = 0.3): void {
-        if (!this.unlocked) return;
-
-        const now = this.ctx.currentTime;
-        const osc = this.ctx.createOscillator();
-        const gain = this.ctx.createGain();
-
-        osc.connect(gain);
-        gain.connect(this.ctx.destination);
-
-        // Soft triangle wave - muted feel
-        osc.type = 'triangle';
-        osc.frequency.setValueAtTime(600, now);
-        osc.frequency.exponentialRampToValueAtTime(150, now + 0.02);
-
-        // Soft envelope - reduced volume
-        gain.gain.setValueAtTime(volume * 0.4, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.025);
-
-        osc.start(now);
-        osc.stop(now + 0.025);
-
-        osc.onended = () => {
-            osc.disconnect();
-            gain.disconnect();
-        };
+  private weightParams(weight: KeyWeight): { pitchMult: number; gainMult: number; decayMult: number } {
+    switch (weight) {
+      case 'space':
+        return { pitchMult: 0.72, gainMult: 1.05, decayMult: 1.35 };
+      case 'enter':
+        return { pitchMult: 0.82, gainMult: 1.12, decayMult: 1.25 };
+      case 'backspace':
+        return { pitchMult: 0.9, gainMult: 0.85, decayMult: 0.9 };
+      default:
+        return { pitchMult: 1.0, gainMult: 1.0, decayMult: 1.0 };
     }
+  }
 
-    /**
-     * Topre - THOCK
-     * Deep, low-pitched, satisfying thump
-     */
-    playThock(volume: number = 0.3): void {
-        if (!this.unlocked) return;
+  private jitter(range: number): number {
+    return 1 + (Math.random() * 2 - 1) * range;
+  }
 
-        const now = this.ctx.currentTime;
-
-        // Two oscillators for rich thock
-        const osc1 = this.ctx.createOscillator();
-        const osc2 = this.ctx.createOscillator();
-        const gain = this.ctx.createGain();
-
-        osc1.connect(gain);
-        osc2.connect(gain);
-        gain.connect(this.ctx.destination);
-
-        // Deep bass thump
-        osc1.type = 'sine';
-        osc1.frequency.setValueAtTime(100, now);
-        osc1.frequency.exponentialRampToValueAtTime(40, now + 0.04);
-
-        // Mid attack layer
-        osc2.type = 'triangle';
-        osc2.frequency.setValueAtTime(250, now);
-        osc2.frequency.exponentialRampToValueAtTime(80, now + 0.03);
-
-        // Deep envelope - reduced volume
-        gain.gain.setValueAtTime(volume * 0.5, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
-
-        osc1.start(now);
-        osc1.stop(now + 0.06);
-        osc2.start(now);
-        osc2.stop(now + 0.06);
-
-        osc1.onended = () => {
-            osc1.disconnect();
-            osc2.disconnect();
-            gain.disconnect();
-        };
+  async unlock(): Promise<void> {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    try {
+      if (ctx.state === 'suspended') {
+        await ctx.resume();
+      }
+      this.unlocked = ctx.state === 'running';
+    } catch (err) {
+      console.warn('AudioContext unlock failed:', err);
     }
+  }
 
-    /**
-     * Error Sound - Gentle warning (not irritating)
-     */
-    playError(volume: number = 0.3): void {
-        if (!this.unlocked) return;
+  private trackVoice(durationSec: number): boolean {
+    if (this.activeVoices >= MAX_CONCURRENT_VOICES) return false;
+    this.activeVoices++;
+    window.setTimeout(() => {
+      this.activeVoices = Math.max(0, this.activeVoices - 1);
+    }, Math.ceil(durationSec * 1000) + 15);
+    return true;
+  }
 
-        const now = this.ctx.currentTime;
-        const osc = this.ctx.createOscillator();
-        const gain = this.ctx.createGain();
+  private playFilteredBurst(
+    ctx: AudioContext,
+    buffer: AudioBuffer,
+    freq: number,
+    q: number,
+    gainPeak: number,
+    attackSec: number,
+    decaySec: number,
+    startTime: number,
+    filterType: BiquadFilterType = 'bandpass'
+  ): void {
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
 
-        osc.connect(gain);
-        gain.connect(this.ctx.destination);
+    const filter = ctx.createBiquadFilter();
+    filter.type = filterType;
+    filter.frequency.setValueAtTime(freq, startTime);
+    filter.Q.setValueAtTime(q, startTime);
 
-        // Soft sine wave - gentle tone
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(350, now);
-        osc.frequency.linearRampToValueAtTime(280, now + 0.1);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, startTime);
+    gain.gain.linearRampToValueAtTime(Math.max(0.0002, gainPeak), startTime + attackSec);
+    gain.gain.exponentialRampToValueAtTime(0.0001, startTime + attackSec + decaySec);
 
-        // Very gentle envelope - soft warning
-        gain.gain.setValueAtTime(0, now);
-        gain.gain.linearRampToValueAtTime(volume * 0.15, now + 0.02);
-        gain.gain.linearRampToValueAtTime(volume * 0.1, now + 0.06);
-        gain.gain.linearRampToValueAtTime(0, now + 0.1);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.compressor!);
 
-        osc.start(now);
-        osc.stop(now + 0.1);
+    const end = startTime + attackSec + decaySec + 0.01;
+    src.start(startTime);
+    src.stop(end);
+    src.onended = () => {
+      src.disconnect();
+      filter.disconnect();
+      gain.disconnect();
+    };
+  }
 
-        osc.onended = () => {
-            osc.disconnect();
-            gain.disconnect();
-        };
-    }
+  private playBodyResonance(
+    ctx: AudioContext,
+    startFreq: number,
+    endFreq: number,
+    gainPeak: number,
+    decaySec: number,
+    startTime: number
+  ): void {
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(startFreq, startTime);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(35, endFreq), startTime + decaySec);
 
-    /**
-     * Star Unlock Sound - Quick soft ding (very short, non-irritating)
-     */
-    playStar(starNum: number, volume: number = 0.3): void {
-        if (!this.unlocked) return;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, startTime);
+    gain.gain.linearRampToValueAtTime(Math.max(0.0002, gainPeak), startTime + 0.002);
+    gain.gain.exponentialRampToValueAtTime(0.0001, startTime + decaySec);
 
-        const now = this.ctx.currentTime;
-        // Soft, pleasant frequencies - G5, A5, B5
-        const baseFreq = 784 + (starNum * 55);
+    osc.connect(gain);
+    gain.connect(this.compressor!);
 
-        const osc = this.ctx.createOscillator();
-        const gain = this.ctx.createGain();
+    osc.start(startTime);
+    osc.stop(startTime + decaySec + 0.01);
+    osc.onended = () => {
+      osc.disconnect();
+      gain.disconnect();
+    };
+  }
 
-        osc.connect(gain);
-        gain.connect(this.ctx.destination);
+  /**
+   * Balanced tactile mechanical key press (Cherry MX Brown inspired)
+   */
+  playTactile(volume: number = 0.5, weight: KeyWeight = 'normal'): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.pinkNoiseBuffer || !this.whiteNoiseBuffer) return;
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+    if (!this.trackVoice(0.06)) return;
 
-        // Soft sine wave
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(baseFreq, now);
+    const now = ctx.currentTime;
+    const wp = this.weightParams(weight);
+    const pj = this.jitter(0.06);
+    const gj = this.jitter(0.09);
+    const v = volume * wp.gainMult * gj;
 
-        // Very quick, soft envelope (0.1s total)
-        gain.gain.setValueAtTime(0, now);
-        gain.gain.linearRampToValueAtTime(volume * 0.3, now + 0.01);   // Soft attack
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);      // Quick fade
+    // 1. Soft tactile stem bump (pink noise body)
+    this.playFilteredBurst(
+      ctx,
+      this.pinkNoiseBuffer,
+      980 * wp.pitchMult * pj,
+      1.6,
+      v * 0.65,
+      0.0015,
+      0.022 * wp.decayMult,
+      now
+    );
 
-        osc.start(now);
-        osc.stop(now + 0.1);
+    // 2. Subtle crisp top transient
+    this.playFilteredBurst(
+      ctx,
+      this.whiteNoiseBuffer,
+      2100 * wp.pitchMult * pj,
+      2.2,
+      v * 0.16,
+      0.001,
+      0.009,
+      now
+    );
 
-        osc.onended = () => {
-            osc.disconnect();
-            gain.disconnect();
-        };
-    }
+    // 3. Warm housing resonance
+    this.playBodyResonance(
+      ctx,
+      210 * wp.pitchMult * pj,
+      105 * wp.pitchMult,
+      v * 0.24,
+      0.028 * wp.decayMult,
+      now
+    );
+  }
+
+  /**
+   * Deep soft lubed mechanical press (Topre / Thock inspired)
+   */
+  playThock(volume: number = 0.5, weight: KeyWeight = 'normal'): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.pinkNoiseBuffer) return;
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+    if (!this.trackVoice(0.08)) return;
+
+    const now = ctx.currentTime;
+    const wp = this.weightParams(weight);
+    const pj = this.jitter(0.05);
+    const gj = this.jitter(0.08);
+    const v = volume * wp.gainMult * gj;
+
+    // 1. Warm low-mid keycap bottom-out (filtered pink noise)
+    this.playFilteredBurst(
+      ctx,
+      this.pinkNoiseBuffer,
+      460 * wp.pitchMult * pj,
+      1.3,
+      v * 0.85,
+      0.002,
+      0.036 * wp.decayMult,
+      now,
+      'bandpass'
+    );
+
+    // 2. Gentle deep body thump
+    this.playBodyResonance(
+      ctx,
+      138 * wp.pitchMult * pj,
+      62 * wp.pitchMult,
+      v * 0.36,
+      0.045 * wp.decayMult,
+      now
+    );
+  }
+
+  /**
+   * Crisp classic typewriter-inspired mechanical snap (filtered noise, zero harsh square/saw)
+   */
+  playClicky(volume: number = 0.5, weight: KeyWeight = 'normal'): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.whiteNoiseBuffer || !this.pinkNoiseBuffer) return;
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+    if (!this.trackVoice(0.055)) return;
+
+    const now = ctx.currentTime;
+    const wp = this.weightParams(weight);
+    const pj = this.jitter(0.07);
+    const gj = this.jitter(0.08);
+    const v = volume * wp.gainMult * gj;
+
+    // 1. Crisp mechanical leaf click (short bandpass white noise)
+    this.playFilteredBurst(
+      ctx,
+      this.whiteNoiseBuffer,
+      2650 * wp.pitchMult * pj,
+      3.0,
+      v * 0.34,
+      0.0008,
+      0.008,
+      now
+    );
+
+    // 2. Soft mid-range housing follow-through
+    this.playFilteredBurst(
+      ctx,
+      this.pinkNoiseBuffer,
+      780 * wp.pitchMult * pj,
+      1.4,
+      v * 0.48,
+      0.002,
+      0.022 * wp.decayMult,
+      now + 0.003
+    );
+
+    // 3. Brief damped keycap body
+    this.playBodyResonance(
+      ctx,
+      260 * wp.pitchMult * pj,
+      130 * wp.pitchMult,
+      v * 0.16,
+      0.02 * wp.decayMult,
+      now + 0.002
+    );
+  }
+
+  /**
+   * Subtle upstroke sound on key release (gives tactile realism)
+   */
+  playRelease(profile: SoundProfile, volume: number = 0.5, weight: KeyWeight = 'normal'): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.pinkNoiseBuffer) return;
+    if (ctx.state === 'suspended') return;
+    if (!this.trackVoice(0.03)) return;
+
+    const now = ctx.currentTime;
+    const wp = this.weightParams(weight);
+    const pj = this.jitter(0.08);
+    const baseFreq = profile === 'thock' ? 680 : profile === 'clicky' ? 1750 : 1250;
+
+    this.playFilteredBurst(
+      ctx,
+      this.pinkNoiseBuffer,
+      baseFreq * wp.pitchMult * pj,
+      2.0,
+      volume * 0.22 * wp.gainMult,
+      0.001,
+      0.014,
+      now
+    );
+  }
+
+  /**
+   * Soft muted low wooden knock on error (clear feedback, never grating)
+   */
+  playError(volume: number = 0.5): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.pinkNoiseBuffer) return;
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+    if (!this.trackVoice(0.11)) return;
+
+    const now = ctx.currentTime;
+    const v = volume * 0.35;
+
+    this.playBodyResonance(ctx, 175, 118, v * 0.65, 0.065, now);
+    this.playFilteredBurst(ctx, this.pinkNoiseBuffer, 320, 2.2, v * 0.4, 0.002, 0.04, now);
+  }
+
+  /**
+   * Gentle completion / star unlock chime
+   */
+  playStar(starNum: number, volume: number = 0.5): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+    if (!this.trackVoice(0.18)) return;
+
+    const now = ctx.currentTime;
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    const baseFreq = notes[Math.min(Math.max(0, starNum - 1), notes.length - 1)] || 659.25;
+
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(baseFreq, now);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(volume * 0.2, now + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
+
+    osc.connect(gain);
+    gain.connect(this.compressor!);
+
+    osc.start(now);
+    osc.stop(now + 0.17);
+    osc.onended = () => {
+      osc.disconnect();
+      gain.disconnect();
+    };
+  }
 }
